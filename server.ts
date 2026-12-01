@@ -4364,6 +4364,8 @@ async function startServer() {
   const isProd =
     process.env.NODE_ENV === 'production' ||
     process.env.npm_lifecycle_event === 'start' ||
+    Boolean(process.env.PASSENGER_BASE_URI) ||
+    import.meta.url.endsWith('server.js') ||
     Boolean(process.argv[1] && process.argv[1].endsWith('server.js'));
 
   if (!isProd) {

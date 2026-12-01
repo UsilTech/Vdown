@@ -37,7 +37,7 @@ Now return to **cPanel -> Git Version Control -> Manage -> Pull or Deploy**, cli
    - **Application mode**: `Production`
    - **Application root**: Path to your repository folder (e.g., `vdown`)
    - **Application URL**: Your domain or subdomain
-   - **Application startup file**: `server.js`
+   - **Application startup file**: `server.cjs`
 2. Open cPanel **Terminal**, enter the Node.js virtual environment shown at the top of the **Setup Node.js App** page, and run:
    ```bash
    npm install
