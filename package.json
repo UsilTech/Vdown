@@ -6,8 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=server-dist.cjs",
-    "postinstall": "npm run build",
+    "build": "RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1 GOMAXPROCS=1 UV_THREADPOOL_SIZE=2 NODE_OPTIONS='--max-old-space-size=512' vite build && GOMAXPROCS=1 esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=server-dist.cjs",
     "preview": "tsx server.ts",
     "clean": "rm -rf dist server.js server.mjs server-dist.cjs",
     "lint": "tsc --noEmit"
