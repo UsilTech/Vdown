@@ -1,5 +1,8 @@
 ---
 deployment:
   tasks:
-    - /bin/mkdir -p tmp
-    - /bin/touch tmp/restart.txt
+    - export DEPLOYPATH=/home/vdownone/vdownapp
+    - /bin/mkdir -p $DEPLOYPATH $DEPLOYPATH/tmp
+    - /bin/rm -rf $DEPLOYPATH/src $DEPLOYPATH/public
+    - /bin/cp -Rf package.json server.ts server.cjs index.html tsconfig.json vite.config.ts favicon.ico src public $DEPLOYPATH/
+    - /bin/touch $DEPLOYPATH/tmp/restart.txt

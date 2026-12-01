@@ -1,5 +1,9 @@
 // CommonJS loader bridge for cPanel Phusion Passenger / CloudLinux lsnode
-// Sets production mode if unset and dynamically imports the bundled ESM server (server.js)
+// Ensures cwd matches the app root, sets production mode, and imports server.js
+try {
+  process.chdir(__dirname);
+} catch {}
+
 if (!process.env.NODE_ENV) {
   process.env.NODE_ENV = 'production';
 }

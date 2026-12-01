@@ -1,46 +1,52 @@
 # cPanel Node.js App Deployment Guide for VDOWN
 
-This guide explains how to deploy VDOWN via **cPanel Git Version Control** and **Setup Node.js App**.
+VDOWN uses the **two-directory cPanel deployment method** so CloudLinux/Passenger files (`node_modules` symlink, `.htaccess`, `package-lock.json`, `tmp/`, `dist/`, `server.js`) **never dirty the Git repository**.
+
+- **Git Repository Path** (clean clone only): `/home/vdownone/repositories/Vdown`
+- **Node.js Application Root (`DEPLOYPATH`)**: `/home/vdownone/vdownapp`
 
 ---
 
-## Fixing "The system cannot deploy" in cPanel
+## Step 1: Fix Any Dirty Files or `server.cjs` Merge Conflict in the Git Repo (One-Time)
 
-cPanel blocks **Deploy HEAD Commit** whenever either condition below fails:
-1. **A valid `.cpanel.yml` file exists** at the root of the checked-out branch.
-2. **No uncommitted changes exist** on the checked-out branch (`git status` on cPanel must be clean).
+If cPanel previously ran **Setup Node.js App** inside `/home/vdownone/repositories/Vdown` or gives:
+- `The system cannot deploy`
+- `error: The following untracked working tree files would be overwritten by merge: server.cjs`
 
-### 1. Commit & Push `.cpanel.yml` and `.gitignore`
-Make sure hidden dotfiles (`.cpanel.yml`, `.gitignore`) are pushed to the branch your cPanel repo tracks (`main` or `master`):
+Open **cPanel -> Terminal** and clean `/home/vdownone/repositories/Vdown`:
 ```bash
-git rm -r --cached data bin package-lock.json .htaccess 2>/dev/null || true
-git add -A
-git commit -m "Configure .cpanel.yml and .gitignore for cPanel deployment"
-git push origin main
-```
-*(Running `git rm -r --cached data bin package-lock.json .htaccess` removes any previously tracked runtime/cPanel files from Git history without deleting them on disk.)*
-
-### 2. Clean Any Dirty Files on the cPanel Server (One-Time Fix)
-If cPanel already had local changes from running `npm install`, `.htaccess`, or `data/store.json`, open cPanel **Terminal**, `cd` into your repository folder (e.g. `cd ~/vdown`), and reset the working tree once:
-```bash
+cd /home/vdownone/repositories/Vdown
+rm -f server.cjs .htaccess package-lock.json stderr.log
+rm -rf node_modules tmp dist data bin
 git fetch origin
 git reset --hard origin/main
 git clean -fd
 ```
-Now return to **cPanel -> Git Version Control -> Manage -> Pull or Deploy**, click **Update from Remote**, and **Deploy HEAD Commit** will be enabled and succeed.
+
+Then in **cPanel -> Git Version Control -> Manage -> Pull or Deploy**:
+1. Click **Update from Remote**
+2. Click **Deploy HEAD Commit** (`.cpanel.yml` will automatically copy the app files into `/home/vdownone/vdownapp`)
 
 ---
 
-## Setting Up the Node.js App in cPanel
-1. Go to **Software -> Setup Node.js App -> Create Application**:
+## Step 2: Configure Setup Node.js App (Separate Root)
+
+1. Go to **cPanel -> Software -> Setup Node.js App** (edit your existing app or click **Create Application**):
    - **Node.js version**: `20.x` or `22.x`
    - **Application mode**: `Production`
-   - **Application root**: Path to your repository folder (e.g., `vdown`)
+   - **Application root**: `vdownapp` (resolves to `/home/vdownone/vdownapp`)
    - **Application URL**: Your domain or subdomain
    - **Application startup file**: `server.cjs`
-2. Open cPanel **Terminal**, enter the Node.js virtual environment shown at the top of the **Setup Node.js App** page, and run:
+2. Click **Save** / **Create**.
+3. Copy the virtual environment command shown in the blue banner at the top of **Setup Node.js App**, open **cPanel -> Terminal**, paste it, and run:
    ```bash
-   npm install
-   npm run build
+   npm install --include=dev && npm run build
    ```
-3. Click **Restart** in **Setup Node.js App**.
+   *(`--include=dev` is required in Production mode so `esbuild` and `tailwindcss` build tools are installed.)*
+4. Return to **Setup Node.js App** and click **Restart**.
+
+---
+
+## Future Updates
+1. In **Git Version Control -> Manage -> Pull or Deploy**, click **Update from Remote** -> **Deploy HEAD Commit**.
+2. In **cPanel -> Terminal**, enter the `vdownapp` virtual environment and run `npm install --include=dev && npm run build` (only needed when dependencies or code changed), then click **Restart** in **Setup Node.js App**.
