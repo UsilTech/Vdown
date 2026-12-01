@@ -1,5 +1,5 @@
 ---
 deployment:
   tasks:
-    - /bin/mkdir -p tmp data data/media_cache bin
+    - /bin/mkdir -p tmp
     - /bin/touch tmp/restart.txt

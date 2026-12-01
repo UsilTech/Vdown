@@ -1,6 +1,7 @@
 import express from 'express';
 import { execFile } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import type {
@@ -19,9 +20,25 @@ const execFileAsync = promisify(execFile);
 
 const __dirname = process.cwd();
 
-const DATA_DIR = path.join(__dirname, 'data');
+function resolveRuntimeBaseDir(): string {
+  if (process.env.VDOWN_DATA_DIR && process.env.VDOWN_DATA_DIR.trim()) {
+    return process.env.VDOWN_DATA_DIR.trim();
+  }
+  const homeCandidate = path.join(os.homedir(), '.vdown-runtime');
+  try {
+    fs.mkdirSync(homeCandidate, { recursive: true });
+    return homeCandidate;
+  } catch {
+    const tmpCandidate = path.join(os.tmpdir(), 'vdown-runtime');
+    fs.mkdirSync(tmpCandidate, { recursive: true });
+    return tmpCandidate;
+  }
+}
+
+const RUNTIME_DIR = resolveRuntimeBaseDir();
+const DATA_DIR = path.join(RUNTIME_DIR, 'data');
 const DB_FILE = path.join(DATA_DIR, 'store.json');
-const BIN_DIR = path.join(__dirname, 'bin');
+const BIN_DIR = path.join(RUNTIME_DIR, 'bin');
 const CACHE_DIR = path.join(DATA_DIR, 'media_cache');
 const YT_DLP_BIN = path.join(BIN_DIR, 'yt-dlp');
 const FFMPEG_BIN = '/usr/bin/ffmpeg';

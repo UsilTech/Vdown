@@ -8,6 +8,10 @@ data/
 bin/
 .htaccess
 package-lock.json
+cgi-bin/
+.well-known/
+error_log
+stderr.log
 .npm/
 .cache/
 .DS_Store
