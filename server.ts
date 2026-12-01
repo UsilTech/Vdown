@@ -3681,7 +3681,10 @@ function streamLocalFileWithRange(
 
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const rawPort = process.env.PORT ? process.env.PORT.trim() : '';
+  const PORT: number | string = rawPort
+    ? (/^\d+$/.test(rawPort) ? Number(rawPort) : rawPort)
+    : 3000;
 
   // Trust reverse proxies (Cloudflare, Nginx, Cloud Run, custom domain load balancers)
   // so www, https://www, https, and bare custom domains resolve protocol & host accurately
@@ -4362,12 +4365,13 @@ async function startServer() {
 
   const distPath = path.join(__dirname, 'dist');
   const isProd =
+    process.env.VDOWN_PRODUCTION === '1' ||
     process.env.NODE_ENV === 'production' ||
     process.env.npm_lifecycle_event === 'start' ||
     Boolean(process.env.PASSENGER_BASE_URI) ||
-    import.meta.url.endsWith('server.mjs') ||
-    import.meta.url.endsWith('server.js') ||
-    Boolean(process.argv[1] && (process.argv[1].endsWith('server.mjs') || process.argv[1].endsWith('server.js')));
+    Boolean(process.env.LSNODE_SOCKET) ||
+    (typeof __filename === 'string' && __filename.endsWith('server-dist.cjs')) ||
+    Boolean(process.argv[1] && (process.argv[1].endsWith('server-dist.cjs') || process.argv[1].endsWith('app.js') || process.argv[1].endsWith('server.js')));
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -4383,10 +4387,18 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`VDOWN Full-Stack Server running on http://0.0.0.0:${PORT}`);
+  const onListen = () => {
+    console.log(
+      `VDOWN Full-Stack Server running on ${typeof PORT === 'number' ? `http://0.0.0.0:${PORT}` : PORT}`
+    );
     void ensureYtDlpBinary();
-  });
+  };
+
+  if (rawPort || process.env.PASSENGER_BASE_URI || process.env.LSNODE_SOCKET) {
+    app.listen(PORT as number, onListen);
+  } else {
+    app.listen(PORT as number, '0.0.0.0', onListen);
+  }
 }
 
 startServer();

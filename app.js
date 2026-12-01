@@ -3,15 +3,9 @@ try {
   process.chdir(__dirname);
 } catch {}
 
+process.env.VDOWN_PRODUCTION = '1';
 if (!process.env.NODE_ENV) {
   process.env.NODE_ENV = 'production';
 }
 
-(async () => {
-  try {
-    await import('./server.mjs');
-  } catch (err) {
-    console.error('Failed to start VDOWN server:', err);
-    process.exit(1);
-  }
-})();
+require('./server-dist.cjs');

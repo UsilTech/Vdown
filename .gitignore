@@ -5,6 +5,7 @@ coverage
 tmp
 server.js
 server.mjs
+server-dist.cjs
 data
 bin
 .htaccess
