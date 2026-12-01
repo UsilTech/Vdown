@@ -1,56 +1,46 @@
 # cPanel Node.js App Deployment Guide for VDOWN
 
-This guide provides step-by-step instructions to deploy your VDOWN Video Downloader application on a cPanel hosting account using **Git Version Control** and **Setup Node.js App**.
+This guide explains how to deploy VDOWN via **cPanel Git Version Control** and **Setup Node.js App**.
 
 ---
 
-## Why `.cpanel.yml` Is Required
-cPanel **Git Version Control** keeps the **Deploy HEAD Commit** button disabled (grey) unless a valid `.cpanel.yml` file exists in the **root directory** of the checked-out branch.
+## Fixing "The system cannot deploy" in cPanel
 
-This repository includes `.cpanel.yml` at the project root so once you push all files and click **Update from Remote**, **Deploy HEAD Commit** becomes active.
+cPanel blocks **Deploy HEAD Commit** whenever either condition below fails:
+1. **A valid `.cpanel.yml` file exists** at the root of the checked-out branch.
+2. **No uncommitted changes exist** on the checked-out branch (`git status` on cPanel must be clean).
 
----
-
-## Step 1: Push All Files (Including Hidden Dotfiles)
-Make sure `.cpanel.yml` and `.gitignore` are committed and pushed to the branch your cPanel repository tracks (`main` or `master`):
+### 1. Commit & Push `.cpanel.yml` and `.gitignore`
+Make sure hidden dotfiles (`.cpanel.yml`, `.gitignore`) are pushed to the branch your cPanel repo tracks (`main` or `master`):
 ```bash
-git add .
-git commit -m "Add .cpanel.yml for cPanel Git deployment"
+git rm -r --cached data bin package-lock.json .htaccess 2>/dev/null || true
+git add -A
+git commit -m "Configure .cpanel.yml and .gitignore for cPanel deployment"
 git push origin main
 ```
+*(Running `git rm -r --cached data bin package-lock.json .htaccess` removes any previously tracked runtime/cPanel files from Git history without deleting them on disk.)*
 
----
-
-## Step 2: Pull & Deploy in cPanel Git Version Control
-1. Open cPanel -> **Files** -> **Git Version Control** -> **Manage** -> **Pull or Deploy**.
-2. Click **Update from Remote** to pull the commit containing `.cpanel.yml`.
-3. Click **Deploy HEAD Commit** (if your checked-out branch still shows dirty working tree changes from earlier server files, run `git status` in Terminal or reset local tracked changes first).
-
-*(Note: If cPanel shows the commit was already auto-deployed immediately after **Update from Remote**, **Deploy HEAD Commit** also appears grey because HEAD is already equal to the deployed commit — check the **Last Deployment Information** section below the buttons.)*
-
----
-
-## Step 3: Create / Configure Node.js App in cPanel
-1. In cPanel, navigate to **Software** -> **Setup Node.js App**.
-2. Click **Create Application** (or edit existing):
-   - **Node.js version**: `20.x` or `22.x` (LTS).
-   - **Application mode**: `Production`.
-   - **Application root**: Path to your repository folder (e.g., `vdown` or `repositories/vdown`).
-   - **Application URL**: Your domain or subdomain (e.g., `vdown.yourdomain.com`).
-   - **Application startup file**: `server.js`
-3. Click **Create** / **Save**.
-
----
-
-## Step 4: Install Dependencies & Build
-Open cPanel **Terminal** (or SSH) and enter the virtual environment shown at the top of **Setup Node.js App**, then run:
+### 2. Clean Any Dirty Files on the cPanel Server (One-Time Fix)
+If cPanel already had local changes from running `npm install`, `.htaccess`, or `data/store.json`, open cPanel **Terminal**, `cd` into your repository folder (e.g. `cd ~/vdown`), and reset the working tree once:
 ```bash
-npm install
-npm run build
+git fetch origin
+git reset --hard origin/main
+git clean -fd
 ```
-`npm run build` compiles the React frontend into `dist/` and bundles the backend into `server.js`.
+Now return to **cPanel -> Git Version Control -> Manage -> Pull or Deploy**, click **Update from Remote**, and **Deploy HEAD Commit** will be enabled and succeed.
 
 ---
 
-## Step 5: Restart the App
-Go back to **Setup Node.js App** in cPanel and click **Restart**.
+## Setting Up the Node.js App in cPanel
+1. Go to **Software -> Setup Node.js App -> Create Application**:
+   - **Node.js version**: `20.x` or `22.x`
+   - **Application mode**: `Production`
+   - **Application root**: Path to your repository folder (e.g., `vdown`)
+   - **Application URL**: Your domain or subdomain
+   - **Application startup file**: `server.js`
+2. Open cPanel **Terminal**, enter the Node.js virtual environment shown at the top of the **Setup Node.js App** page, and run:
+   ```bash
+   npm install
+   npm run build
+   ```
+3. Click **Restart** in **Setup Node.js App**.

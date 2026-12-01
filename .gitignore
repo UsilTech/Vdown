@@ -4,8 +4,12 @@ dist/
 coverage/
 tmp/
 server.js
-bin/yt-dlp
-data/media_cache/
+data/
+bin/
+.htaccess
+package-lock.json
+.npm/
+.cache/
 .DS_Store
 *.log
 .env*
