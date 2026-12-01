@@ -1,0 +1,6 @@
+{
+  "name": "VDOWN — Multi-Platform Video Downloader",
+  "description": "Download YouTube, TikTok (No Watermark), and Facebook videos online in HD MP4 and MP3 with a full backend extractor and admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

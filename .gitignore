@@ -1,0 +1,12 @@
+node_modules/
+build/
+dist/
+coverage/
+tmp/
+server.js
+bin/yt-dlp
+data/media_cache/
+.DS_Store
+*.log
+.env*
+!.env.example

@@ -1,0 +1,6 @@
+---
+deployment:
+  tasks:
+    - export DEPLOYPATH=$PWD
+    - /bin/mkdir -p "$DEPLOYPATH/tmp" "$DEPLOYPATH/data" "$DEPLOYPATH/data/media_cache" "$DEPLOYPATH/bin"
+    - /bin/touch "$DEPLOYPATH/tmp/restart.txt"
