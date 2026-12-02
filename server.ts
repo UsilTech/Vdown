@@ -4391,14 +4391,9 @@ async function startServer() {
     console.log(
       `VDOWN Full-Stack Server running on ${typeof PORT === 'number' ? `http://0.0.0.0:${PORT}` : PORT}`
     );
-    void ensureYtDlpBinary();
   };
 
-  if (rawPort || process.env.PASSENGER_BASE_URI || process.env.LSNODE_SOCKET) {
-    app.listen(PORT as number, onListen);
-  } else {
-    app.listen(PORT as number, '0.0.0.0', onListen);
-  }
+  app.listen(PORT as number, onListen);
 }
 
 startServer();
