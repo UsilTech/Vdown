@@ -6,32 +6,32 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1 GOMAXPROCS=1 UV_THREADPOOL_SIZE=2 NODE_OPTIONS='--max-old-space-size=512' vite build && GOMAXPROCS=1 esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=server-dist.cjs",
+    "build": "MALLOC_ARENA_MAX=2 RAYON_NUM_THREADS=1 TOKIO_WORKER_THREADS=1 GOMAXPROCS=1 UV_THREADPOOL_SIZE=2 NODE_OPTIONS='--max-old-space-size=512' node ./node_modules/vite/bin/vite.js build && MALLOC_ARENA_MAX=2 GOMAXPROCS=1 node -e \"require('esbuild').buildSync({entryPoints:['server.ts'],bundle:true,platform:'node',format:'cjs',packages:'external',outfile:'server-dist.cjs'})\"",
     "preview": "tsx server.ts",
     "clean": "rm -rf dist server.js server.mjs server-dist.cjs",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "dotenv": "^17.2.3",
+    "esbuild": "^0.28.0",
     "express": "^4.21.2",
-    "dotenv": "^17.2.3"
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "tailwindcss": "^4.3.3",
+    "vite": "^8.3.0"
   },
   "devDependencies": {
     "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.28.0",
-    "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.0"
+    "typescript": "^7.0.2"
   }
 }
