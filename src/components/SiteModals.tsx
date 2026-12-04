@@ -761,36 +761,151 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
           {(activeModal === 'terms' ||
             activeModal === 'privacy' ||
             activeModal === 'about' ||
-            activeModal === 'disclaimer') && (
-            <div className="space-y-4 text-base sm:text-lg text-slate-700 leading-relaxed">
-              {activeModal === 'about' && (
-                <>
-                  <h4 className="text-lg sm:text-xl font-bold text-slate-900">
-                    About Us — {brandName}
-                  </h4>
-                  <p className="whitespace-pre-line text-base sm:text-lg leading-relaxed text-slate-700">{settings.aboutPageContent}</p>
-                </>
-              )}
-              {activeModal === 'terms' && (
-                <>
-                  <h4 className="text-lg sm:text-xl font-bold text-slate-900">Terms — {brandName}</h4>
-                  <p className="whitespace-pre-line text-base sm:text-lg leading-relaxed text-slate-700">{settings.termsPageContent}</p>
-                </>
-              )}
-              {activeModal === 'privacy' && (
-                <>
-                  <h4 className="text-lg sm:text-xl font-bold text-slate-900">Privacy — {brandName}</h4>
-                  <p className="whitespace-pre-line text-base sm:text-lg leading-relaxed text-slate-700">{settings.privacyPageContent}</p>
-                </>
-              )}
-              {activeModal === 'disclaimer' && (
-                <>
-                  <h4 className="text-lg sm:text-xl font-bold text-slate-900">Disclaimer — {brandName}</h4>
-                  <p className="whitespace-pre-line text-base sm:text-lg leading-relaxed text-slate-700">{settings.disclaimerPageContent}</p>
-                </>
-              )}
-            </div>
-          )}
+            activeModal === 'disclaimer') && (() => {
+            const renderInlineFormatting = (text: string) => {
+              const tokens = text.split(/(\*\*[^*]+\*\*|https?:\/\/[^\s)]+)/g);
+              return tokens.map((part, idx) => {
+                if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+                  return (
+                    <strong key={idx} className="font-bold text-slate-900">
+                      {part.slice(2, -2)}
+                    </strong>
+                  );
+                }
+                if (/^https?:\/\//.test(part)) {
+                  return (
+                    <a
+                      key={idx}
+                      href={part}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#00a950] font-semibold underline hover:text-[#008f43] break-all"
+                    >
+                      {part}
+                    </a>
+                  );
+                }
+                return <React.Fragment key={idx}>{part}</React.Fragment>;
+              });
+            };
+
+            const isHeadingLine = (line: string) => {
+              const trimmed = line.trim();
+              if (!trimmed) return false;
+              if (trimmed.startsWith('## ') || trimmed.startsWith('### ')) return true;
+              if (/^\d+\.\s+[A-Z]/.test(trimmed) && trimmed.length < 80) return true;
+              return [
+                'Supporting VDOWN',
+                'Personal Identification Information',
+                'Non-Personal Identification Information',
+                'Web Browser Cookies',
+                'How We Use Collected Information',
+                'How We Protect Your Information',
+                'Sharing Your Personal Information',
+                'Aggregate and/or De-Identified Data',
+                'Third-Party Websites',
+                'Advertising',
+                'Google AdSense',
+                'Changes to This Privacy Policy',
+                'Your Acceptance of These Terms',
+                'Contacting Us',
+              ].includes(trimmed);
+            };
+
+            const renderFormattedPage = (rawText: string) => {
+              const lines = (rawText || '').split(/\r?\n/);
+              const elements: React.ReactNode[] = [];
+              let listItems: string[] = [];
+
+              const flushList = (keyPrefix: number) => {
+                if (listItems.length > 0) {
+                  elements.push(
+                    <ul
+                      key={`ul-${keyPrefix}`}
+                      className="list-disc pl-6 space-y-1.5 text-sm sm:text-base text-slate-700 leading-relaxed"
+                    >
+                      {listItems.map((item, i) => (
+                        <li key={i}>{renderInlineFormatting(item)}</li>
+                      ))}
+                    </ul>
+                  );
+                  listItems = [];
+                }
+              };
+
+              lines.forEach((rawLine, idx) => {
+                const line = rawLine.trim();
+                if (!line) {
+                  flushList(idx);
+                  return;
+                }
+                if (line.startsWith('- ')) {
+                  listItems.push(line.slice(2).trim());
+                  return;
+                }
+                flushList(idx);
+
+                if (isHeadingLine(line)) {
+                  const headingText = line.replace(/^#{2,3}\s+/, '');
+                  elements.push(
+                    <h5
+                      key={`h-${idx}`}
+                      className="text-base sm:text-lg font-extrabold text-slate-900 pt-3 pb-1 border-b border-slate-100"
+                    >
+                      {renderInlineFormatting(headingText)}
+                    </h5>
+                  );
+                  return;
+                }
+
+                elements.push(
+                  <p key={`p-${idx}`} className="text-sm sm:text-base leading-relaxed text-slate-700">
+                    {renderInlineFormatting(line)}
+                  </p>
+                );
+              });
+
+              flushList(lines.length);
+              return <div className="space-y-3">{elements}</div>;
+            };
+
+            return (
+              <div className="space-y-4 text-slate-700 leading-relaxed">
+                {activeModal === 'about' && (
+                  <>
+                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                      About Us — {brandName}
+                    </h4>
+                    {renderFormattedPage(settings.aboutPageContent)}
+                  </>
+                )}
+                {activeModal === 'terms' && (
+                  <>
+                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                      Terms of Use — {brandName}
+                    </h4>
+                    {renderFormattedPage(settings.termsPageContent)}
+                  </>
+                )}
+                {activeModal === 'privacy' && (
+                  <>
+                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                      Privacy Policy — {brandName}
+                    </h4>
+                    {renderFormattedPage(settings.privacyPageContent)}
+                  </>
+                )}
+                {activeModal === 'disclaimer' && (
+                  <>
+                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                      Disclaimer — {brandName}
+                    </h4>
+                    {renderFormattedPage(settings.disclaimerPageContent)}
+                  </>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

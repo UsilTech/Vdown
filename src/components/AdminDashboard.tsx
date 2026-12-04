@@ -101,6 +101,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     'homepage' | 'youtube' | 'tiktok' | 'facebook'
   >('homepage');
   const [purgingCache, setPurgingCache] = useState(false);
+  const [resettingStats, setResettingStats] = useState(false);
 
   // Logs filter state
   const [logPlatformFilter, setLogPlatformFilter] = useState<'all' | PlatformType>('all');
@@ -390,6 +391,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       }
     } finally {
       setPurgingCache(false);
+    }
+  };
+
+  const handleResetStats = async () => {
+    setResettingStats(true);
+    try {
+      const res = await fetch('/api/admin/stats/reset', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.stats) setStats(data.stats);
+        if (Array.isArray(data.logs)) setLogs(data.logs);
+        onDataMutated();
+        showNotice('Analytics and platform counters reset to zero.');
+      }
+    } finally {
+      setResettingStats(false);
     }
   };
 
@@ -735,8 +752,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="text-2xl font-bold text-slate-900 mt-1 font-mono tabular-nums">
                     {stats.totalDownloads.toLocaleString()}
                   </div>
-                  <div className="text-xs text-[#00a950] font-semibold mt-1">
-                    +12.4% vs last week
+                  <div
+                    className={`text-xs font-semibold mt-1 ${
+                      stats.totalDownloads === 0 ? 'text-slate-500' : 'text-[#00a950]'
+                    }`}
+                  >
+                    {stats.totalDownloads === 0
+                      ? 'Waiting for first download'
+                      : 'Real-time downloads counted'}
                   </div>
                 </div>
 
@@ -748,7 +771,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {stats.totalResolved.toLocaleString()}
                   </div>
                   <div className="text-xs text-slate-500 mt-1">
-                    {stats.successRate}% extraction rate
+                    {stats.totalResolved === 0
+                      ? 'No links resolved yet'
+                      : `${stats.successRate}% extraction rate`}
                   </div>
                 </div>
 
@@ -772,7 +797,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {stats.avgResponseTimeMs} ms
                   </div>
                   <div className="text-xs text-[#00a950] font-semibold mt-1">
-                    All 3 extractors online
+                    {stats.avgResponseTimeMs === 0
+                      ? 'Ready for requests'
+                      : 'All 3 extractors online'}
                   </div>
                 </div>
               </div>
@@ -848,7 +875,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* 7-Day Stacked Bar Chart */}
                 <div className="lg:col-span-8 bg-white border border-slate-200 rounded-md p-5">
-                  <div className="flex items-center justify-between mb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                     <div>
                       <h2 className="text-sm font-bold text-slate-900">
                         7-Day Download Volume by Platform
@@ -870,48 +897,74 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 inline-block" />
                         Facebook
                       </span>
+                      <button
+                        type="button"
+                        onClick={handleResetStats}
+                        disabled={resettingStats}
+                        className="ml-1 px-2.5 py-1 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-red-50 hover:text-red-700 border border-slate-200 rounded transition-colors cursor-pointer"
+                        title="Reset all analytics counters to zero"
+                      >
+                        {resettingStats ? 'Resetting...' : 'Reset to Zero'}
+                      </button>
                     </div>
                   </div>
 
-                  <div className="h-52 flex items-end justify-between gap-3 pt-6 border-b border-slate-100 pb-2">
-                    {stats.dailyActivity.map((day) => {
-                      const total = day.youtube + day.tiktok + day.facebook;
-                      const maxScale = 8500;
-                      const ytHeight = Math.round((day.youtube / maxScale) * 160);
-                      const ttHeight = Math.round((day.tiktok / maxScale) * 160);
-                      const fbHeight = Math.round((day.facebook / maxScale) * 160);
-                      return (
-                        <div
-                          key={day.date}
-                          className="flex-1 flex flex-col items-center gap-2"
-                        >
-                          <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                            {(total / 1000).toFixed(1)}k
-                          </div>
-                          <div className="w-full max-w-[42px] flex flex-col-reverse rounded-t overflow-hidden">
+                  {(() => {
+                    const maxDayTotal = Math.max(
+                      ...stats.dailyActivity.map((d) => d.youtube + d.tiktok + d.facebook),
+                      0
+                    );
+                    const maxScale = Math.max(10, maxDayTotal);
+                    return (
+                      <div className="h-52 flex items-end justify-between gap-3 pt-6 border-b border-slate-100 pb-2">
+                        {stats.dailyActivity.map((day) => {
+                          const total = day.youtube + day.tiktok + day.facebook;
+                          const ytHeight =
+                            day.youtube > 0
+                              ? Math.max(2, Math.round((day.youtube / maxScale) * 160))
+                              : 0;
+                          const ttHeight =
+                            day.tiktok > 0
+                              ? Math.max(2, Math.round((day.tiktok / maxScale) * 160))
+                              : 0;
+                          const fbHeight =
+                            day.facebook > 0
+                              ? Math.max(2, Math.round((day.facebook / maxScale) * 160))
+                              : 0;
+                          return (
                             <div
-                              style={{ height: `${ytHeight}px` }}
-                              className="bg-red-500 w-full"
-                              title={`YouTube: ${day.youtube}`}
-                            />
-                            <div
-                              style={{ height: `${ttHeight}px` }}
-                              className="bg-[#00a950] w-full"
-                              title={`TikTok: ${day.tiktok}`}
-                            />
-                            <div
-                              style={{ height: `${fbHeight}px` }}
-                              className="bg-blue-600 w-full"
-                              title={`Facebook: ${day.facebook}`}
-                            />
-                          </div>
-                          <div className="text-[11px] font-medium text-slate-600">
-                            {day.date}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                              key={day.date}
+                              className="flex-1 flex flex-col items-center gap-2"
+                            >
+                              <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                                {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total}
+                              </div>
+                              <div className="w-full max-w-[42px] flex flex-col-reverse rounded-t overflow-hidden">
+                                <div
+                                  style={{ height: `${ytHeight}px` }}
+                                  className="bg-red-500 w-full"
+                                  title={`YouTube: ${day.youtube}`}
+                                />
+                                <div
+                                  style={{ height: `${ttHeight}px` }}
+                                  className="bg-[#00a950] w-full"
+                                  title={`TikTok: ${day.tiktok}`}
+                                />
+                                <div
+                                  style={{ height: `${fbHeight}px` }}
+                                  className="bg-blue-600 w-full"
+                                  title={`Facebook: ${day.facebook}`}
+                                />
+                              </div>
+                              <div className="text-[11px] font-medium text-slate-600">
+                                {day.date}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Share by Platform */}
@@ -2259,8 +2312,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 const descLength = currentMeta.description?.length || 0;
                 const platformUrl =
                   activeSeoPlatform === 'homepage'
-                    ? 'https://vdown.net'
-                    : `https://vdown.net/#${activeSeoPlatform}`;
+                    ? 'https://vdown.one'
+                    : `https://vdown.one/#${activeSeoPlatform}`;
 
                 return (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2404,7 +2457,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                         <div className="bg-slate-50 p-3.5 rounded border border-slate-100 space-y-1">
                           <div className="text-[12px] text-slate-600 flex items-center gap-1 truncate font-mono">
-                            <span className="text-emerald-700 font-semibold">https://vdown.net</span>
+                            <span className="text-emerald-700 font-semibold">https://vdown.one</span>
                             {activeSeoPlatform !== 'homepage' && (
                               <span className="text-slate-400"> › #{activeSeoPlatform}</span>
                             )}
@@ -2438,7 +2491,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </div>
                           <div className="p-3 bg-slate-800 border-t border-slate-700">
                             <div className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                              vdown.net
+                              vdown.one
                             </div>
                             <div className="text-xs font-bold text-white mt-0.5 line-clamp-1">
                               {currentMeta.ogTitle || currentMeta.title || 'VDOWN'}

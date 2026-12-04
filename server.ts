@@ -152,388 +152,214 @@ const INITIAL_DB: DatabaseSchema = {
       "VDOWN does not host any videos on its servers. All videos that you download are hosted on YouTube, TikTok, or Facebook's CDNs.",
     footerDisclaimerLine2:
       'VDOWN is a Social Media Services website and is not associated by any means to Google LLC, ByteDance Ltd., or Meta Platforms, Inc.',
-    aboutPageContent: `VDOWN is a free-to-use online video downloader that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
+    aboutPageContent: `## About VDOWN (vdown.one)
 
-Our goal is to provide a simple, fast, and user-friendly video downloading experience without requiring users to install additional software or create an account.
+**VDOWN** is a free-to-use online video downloader at **vdown.one** that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
 
-We do not host videos on our servers. Videos processed through VDOWN remain hosted on their respective third-party platforms and content delivery networks. We do not intentionally store downloaded videos on our servers or maintain a history of users' downloaded videos.
+Our goal is to provide a **simple, fast, and user-friendly** video downloading experience without requiring users to install additional software or create an account.
 
-We value your privacy and aim to make using VDOWN straightforward. However, certain technical information, such as IP addresses or cookies, may be processed by our hosting, security, analytics, or advertising providers as described in our Privacy Policy.
+## Zero Video Hosting Policy
 
-Supporting VDOWN
+**We do not host videos on our servers.** Videos processed through VDOWN remain hosted on their respective third-party platforms and content delivery networks. We do not intentionally store downloaded videos on our servers or maintain a history of users' downloaded videos.
 
-We display advertisements, including Google Ads where applicable, to help cover our server, maintenance, and operational costs and keep VDOWN free to use.
+We value your privacy and aim to make using VDOWN straightforward. However, certain technical information, such as IP addresses or cookies, may be processed by our hosting, security, analytics, or advertising providers as described in our **Privacy Policy**.
 
-If you enjoy using our service and would like to support us, consider allowing advertisements on our website by disabling your ad blocker while visiting VDOWN.
+## Supporting VDOWN
 
-We strive to maintain a safe, user-friendly, and non-intrusive advertising experience while respecting our visitors.
+We display advertisements, including **Google Ads** where applicable, to help cover our server, maintenance, and operational costs and keep VDOWN **100% free to use**.
 
-Thank you for choosing VDOWN and supporting our service!`,
-    termsPageContent: `By accessing or using VDOWN, you agree to comply with and be bound by the Terms of Use outlined on this page. Please read these Terms carefully before using our website and services.
+If you enjoy using our service and would like to support us, consider allowing advertisements on **vdown.one** by disabling your ad blocker while visiting. We strive to maintain a safe, user-friendly, and non-intrusive advertising experience while respecting our visitors.
 
-These Terms govern your access to and use of VDOWN, including its website, tools, features, and related services (collectively referred to as the "Website" or "Services").
+**Thank you for choosing VDOWN and supporting our service!**`,
+    termsPageContent: `By accessing or using **VDOWN** (**vdown.one**), you agree to comply with and be bound by the **Terms of Use** outlined on this page. Please read these Terms carefully before using our website and services.
+
+These Terms govern your access to and use of VDOWN, including its website, tools, features, and related services (collectively referred to as the **"Website"** or **"Services"**).
 
 By visiting, accessing, or using VDOWN, you acknowledge that you have read, understood, and agreed to these Terms. If you do not agree with any part of these Terms, please discontinue using the Website.
 
-In these Terms, "VDOWN," "we," "us," or "our" refers to the operators of the VDOWN website, while "you" or "your" refers to any individual accessing or using our Services.
+In these Terms, **"VDOWN," "we," "us," or "our"** refers to the operators of the **vdown.one** website, while **"you"** or **"your"** refers to any individual accessing or using our Services.
 
-1. Eligibility
+## 1. Eligibility
 
-a. You must be at least eighteen (18) years old, or the age of legal majority in your jurisdiction, whichever is higher, to use VDOWN. If you are below the required age, you are not permitted to use our Services.
+- **Minimum Age:** You must be at least **eighteen (18) years old**, or the age of legal majority in your jurisdiction, whichever is higher, to use VDOWN.
+- **Legal Capacity:** By using VDOWN, you confirm that you have the legal capacity to agree to these Terms and that your use of the Website complies with all applicable laws and regulations.
+- **Jurisdiction:** VDOWN services are not available in locations where their use is prohibited by applicable law.
 
-b. By using VDOWN, you confirm that you have the legal capacity to agree to these Terms and that your use of the Website complies with all applicable laws and regulations.
+## 2. Grant of Use
 
-c. VDOWN services are not available in locations where their use is prohibited by applicable law.
+- **Personal License:** VDOWN grants you a limited, non-exclusive, non-transferable, and revocable right to access and use the Website and its available features for **personal and lawful purposes**, subject to these Terms.
+- **Permitted Use:** You may use VDOWN to access available video downloading tools, provided that your activities comply with applicable copyright laws, intellectual property rights, platform policies, and these Terms.
+- **Commercial Restrictions:** You may not use VDOWN for unauthorized commercial activities, redistribute our Services, or exploit any part of the Website without our prior written permission.
+- **Termination Rights:** We reserve the right to suspend, restrict, or terminate your access to VDOWN at any time if we reasonably believe that you have violated these Terms or misused our Services.
 
-2. Grant of Use
+## 3. Intellectual Property Rights
 
-a. VDOWN grants you a limited, non-exclusive, non-transferable, and revocable right to access and use the Website and its available features for personal and lawful purposes, subject to these Terms.
+- **VDOWN Property:** All original content and materials available on **vdown.one**, including website design, text, graphics, logos, icons, software, and code, are owned by or licensed to VDOWN.
+- **Protection:** These materials are protected by applicable copyright, trademark, and intellectual property laws. You may not copy, reproduce, modify, distribute, or create derivative works without our prior written permission.
+- **Third-Party Ownership:** Names, logos, and trademarks belonging to third-party platforms remain the property of their respective owners. **VDOWN does not claim ownership** of videos or other third-party content accessed through our Services.
 
-b. You may use VDOWN to access available video downloading tools and related functionalities, provided that your activities comply with applicable copyright laws, intellectual property rights, platform policies, and these Terms.
+## 4. User Responsibilities and Restrictions
 
-c. You may not use VDOWN for unauthorized commercial activities, redistribute our Services, or exploit any part of the Website without our prior written permission.
+You are solely responsible for how you access and use VDOWN and any content obtained through the Website.
 
-d. We reserve the right to suspend, restrict, or terminate your access to VDOWN at any time if we reasonably believe that you have violated these Terms, misused our Services, or engaged in unlawful activities.
+**By using our Services, you agree that you will:**
 
-3. Intellectual Property Rights
-
-a. All original content and materials available on VDOWN, including website design, text, graphics, logos, icons, software, code, and other proprietary elements, are owned by or licensed to VDOWN, unless otherwise stated.
-
-b. These materials are protected by applicable copyright, trademark, and intellectual property laws.
-
-c. You may not copy, reproduce, modify, distribute, publish, sell, or create derivative works from any proprietary materials on VDOWN without our prior written permission.
-
-d. The names, logos, trademarks, and other intellectual property belonging to third-party platforms and services remain the property of their respective owners.
-
-e. VDOWN does not claim ownership of videos or other third-party content accessed or downloaded through our Services.
-
-4. User Responsibilities and Restrictions
-
-a. You are solely responsible for how you access and use VDOWN and any content obtained through the Website.
-
-b. By using our Services, you agree that you will:
-
-- Use VDOWN only for lawful purposes.
-- Respect copyright laws and the intellectual property rights of content creators and owners.
-- Download videos only when you own the content, have obtained the necessary permission, or are otherwise legally entitled to download them.
+- Use VDOWN only for **lawful purposes**.
+- **Respect copyright laws** and the intellectual property rights of content creators and owners.
+- Download videos only when you **own the content**, have obtained the **necessary permission**, or are otherwise legally entitled to download them.
 - Respect the terms, policies, and restrictions of the original platforms hosting the content.
-- Avoid using downloaded content in ways that violate applicable laws or the rights of others.
-- Provide accurate information whenever required to access our Services.
 
-c. You agree not to:
+**You agree not to:**
 
-- Use VDOWN to download, distribute, or reproduce copyrighted content without proper authorization.
-- Use the Website to infringe upon the intellectual property, privacy, or other legal rights of any individual or organization.
+- Use VDOWN to download, distribute, or reproduce **copyrighted content without proper authorization**.
 - Use automated tools, bots, scripts, crawlers, or scraping software to access or exploit our Services without permission.
 - Attempt to bypass, disable, or interfere with security features or technical restrictions of the Website.
 - Introduce viruses, malware, malicious scripts, or any other harmful code into our systems.
-- Interfere with the operation, performance, or availability of VDOWN.
-- Reverse engineer, decompile, modify, or attempt to extract the source code of our Services, except where permitted by applicable law.
-- Use VDOWN for fraud, harassment, abuse, or any other unlawful activity.
+- Reverse engineer, decompile, modify, or extract source code from our Services, except where permitted by applicable law.
 - Resell, redistribute, or commercially exploit our Services without written authorization.
 
-d. We reserve the right to restrict or terminate access to users who violate these requirements.
+## 5. Description of Services
 
-5. Description of Services
+- **Independent Utility:** VDOWN provides online tools to process supported video links from supported third-party platforms and operates as an **independent service**.
+- **No Content Hosting:** Videos and media accessed through VDOWN are hosted and delivered by their respective third-party platforms or content providers.
+- **No Availability Guarantee:** Availability, quality, format, and resolution depend on the original hosting platform and may change without notice. We do not guarantee that every link will be supported.
 
-a. VDOWN provides online tools that allow users to process supported video links and access available video downloading functionalities from supported third-party platforms.
+## 6. Third-Party Platforms and Content
 
-b. VDOWN operates as an independent service and does not host, upload, or claim ownership of videos processed through its tools unless expressly stated otherwise.
+VDOWN is independent of third-party platforms and is **not responsible** for their content, services, policies, availability, or operations. Any use of third-party platforms remains subject to those platforms' respective terms and policies.
 
-c. Videos and other media accessed through VDOWN are generally hosted and delivered by their respective third-party platforms or content providers.
+## 7. Copyright and Intellectual Property Complaints
 
-d. The availability, quality, format, resolution, and accessibility of downloadable content may depend on the original hosting platform and may change without notice.
+VDOWN respects the intellectual property rights of content creators and rights owners and **does not support or encourage unauthorized downloading or copyright infringement**.
 
-e. We do not guarantee that every video link will be supported or that every download request will be successful.
+**If you wish to submit a copyright complaint, please include:**
 
-f. VDOWN does not encourage, authorize, or condone copyright infringement, unauthorized distribution, or any other unlawful use of downloaded content.
+- Your **full name and contact information**.
+- Identification of the **copyrighted work** claimed to have been infringed.
+- Relevant **URLs or links** and a description of the allegedly infringing material.
+- Evidence of ownership or authorization to represent the rights holder, plus a **good-faith declaration** that the information provided is accurate.
 
-g. Users are responsible for ensuring that they have the necessary rights or permissions before downloading, copying, sharing, or using any content obtained through VDOWN.
+Please submit copyright-related complaints through our **Contact Us** page on **vdown.one**.
 
-6. Third-Party Platforms and Content
+## 8. Privacy Policy
 
-a. VDOWN may interact with or provide tools for accessing content available on third-party websites and platforms.
+Your use of VDOWN is also governed by our **Privacy Policy**, which explains how we collect, use, and protect information when you access our Website.
 
-b. We are independent of these platforms and are not responsible for their content, services, policies, availability, or operations.
+## 9. Advertisements and Third-Party Services
 
-c. We do not control third-party videos, advertisements, links, or other materials that may be accessed through our Website.
+VDOWN may display advertisements or links to third-party services to support Website operations. VDOWN does not necessarily endorse products or claims made by third-party advertisers, and any transactions with them are solely between you and the third party.
 
-d. Any use of third-party platforms through VDOWN remains subject to the applicable terms, conditions, and policies of those platforms.
+## 10. Service Availability and Modifications
 
-e. VDOWN is not responsible for any loss, damage, or dispute arising from your interaction with third-party websites or services.
+We reserve the right to **modify, suspend, restrict, or discontinue** any feature or part of our Services at any time without prior notice, and we shall not be held responsible for temporary service interruptions.
 
-f. Third-party trademarks, logos, names, and other identifying materials are used only for identification purposes and remain the property of their respective owners.
+## 11. Disclaimer of Warranties
 
-7. Copyright and Intellectual Property Complaints
+**VDOWN and all Services are provided on an "AS IS" and "AS AVAILABLE" basis** without warranties of any kind. You use VDOWN entirely at your own discretion and risk, and you are responsible for ensuring your use of downloaded content complies with applicable laws.
 
-a. VDOWN respects the intellectual property rights of content creators, copyright holders, and other rights owners.
+## 12. Limitation of Liability
 
-b. We do not support or encourage the unauthorized downloading, copying, distribution, or commercial exploitation of copyrighted material.
+To the fullest extent permitted by applicable law, **VDOWN and its operators shall not be liable** for any direct, indirect, incidental, special, consequential, or punitive damages arising from your access to or inability to use the Website, misuse of downloaded content, service interruptions, or interaction with third-party platforms.
 
-c. If you believe that any material or functionality available through VDOWN infringes your copyright or other intellectual property rights, you may contact us with a complaint.
+## 13. Indemnification
 
-d. Your complaint should include:
+You agree to indemnify and hold harmless **VDOWN** and its operators from any claims, liabilities, damages, or expenses arising from your violation of these Terms, misuse of our Services, or infringement of third-party intellectual property or privacy rights.
 
-- Your full name and contact information.
-- Identification of the copyrighted work or material you believe has been infringed.
-- A description of the allegedly infringing material and relevant URLs or links.
-- Evidence that you own the rights or are authorized to represent the rights holder.
-- A statement explaining why you believe the use is unauthorized.
-- A declaration that the information provided is accurate and that you are acting in good faith.
+## 14. Termination of Access
 
-e. We will review legitimate complaints and take appropriate action where necessary, which may include restricting access to relevant material or disabling affected functionality.
+We reserve the right to **suspend, restrict, or terminate** your access to VDOWN at any time if you violate these Terms or if necessary to protect the security and integrity of the Website.
 
-f. Where applicable, we may terminate access for users who repeatedly engage in copyright infringement.
+## 15. Changes to These Terms
 
-g. Please submit copyright-related complaints through our official contact page or the email address published on our Website.
+We reserve the right to update or replace these Terms at any time. **Your continued use of VDOWN** after changes are published constitutes acceptance of the revised Terms.
 
-8. Privacy Policy
+## 16. Governing Law and Dispute Resolution
 
-a. Your use of VDOWN is also governed by our Privacy Policy, which explains how we collect, use, process, and protect information when you access our Website.
+These Terms shall be governed by the applicable laws of the jurisdiction in which VDOWN is legally operated. Disputes shall first be addressed through good-faith discussion, and otherwise submitted to competent courts under applicable law.
 
-b. By using VDOWN, you acknowledge that you have read and understood our Privacy Policy.
+## 17. General Provisions
 
-c. We may update our Privacy Policy from time to time to reflect changes in our practices, technology, or applicable legal requirements.
+- **Entire Agreement:** These Terms and our Privacy Policy constitute the full agreement governing your use of VDOWN.
+- **Severability & No Waiver:** If any provision is unenforceable, remaining provisions stay in effect. Failure to enforce any right does not waive it.
+- **Language:** These Terms are written in English, and the English version shall prevail where permitted by law.
 
-d. Any updates will be published on the Website. Your continued use of VDOWN after an updated Privacy Policy becomes effective constitutes acknowledgment of the revised policy, subject to applicable law.
+## 18. Contact Us
 
-9. Advertisements and Third-Party Services
+If you have questions, concerns, or complaints regarding these Terms of Use, please contact us through the **Contact Us** page on **vdown.one**. Thank you for using **VDOWN** responsibly.`,
+    privacyPageContent: `This Privacy Policy explains how **VDOWN** (**"we," "us," or "our"**) collects, uses, maintains, and discloses information from users (**"Users"**) of the **vdown.one** website (**"Site"**). This Privacy Policy applies to the Site and all products, features, and services offered by VDOWN.
 
-a. VDOWN may display advertisements, sponsored content, or links to third-party products and services to support the operation and maintenance of the Website.
+## 1. Personal Identification Information
 
-b. These advertisements may be provided by third-party advertising networks or service providers.
+We may collect personal identification information from Users in various ways when they interact with our Site, services, features, or resources. **Users may visit vdown.one anonymously** without providing any personal information.
 
-c. VDOWN does not necessarily endorse products, services, or claims made by third-party advertisers.
+We collect personal identification information **only when Users voluntarily submit it** to us (such as through our Contact form). Users may always choose not to provide such information, although doing so may limit their ability to use certain support features.
 
-d. Any transactions, purchases, subscriptions, or interactions you undertake with third-party advertisers are solely between you and the relevant third party.
+## 2. Non-Personal Identification Information
 
-e. We are not responsible for the accuracy, availability, quality, or reliability of third-party products or services advertised on our Website.
+We may collect non-personal identification information whenever Users interact with our Site. This may include **browser type, device type, operating system, Internet service provider, IP address, connection details**, and general technical information about how Users interact with **vdown.one**.
 
-10. Service Availability and Modifications
+We use this information solely to understand how visitors use our tools, improve server performance, and enhance overall site reliability.
 
-a. We aim to keep VDOWN available and operational; however, we do not guarantee uninterrupted or continuous access to the Website.
+## 3. Web Browser Cookies
 
-b. We reserve the right to modify, suspend, restrict, discontinue, or remove any feature or part of our Services at any time, with or without prior notice.
+Our Site may use **cookies** to improve User experience. Cookies are small data files stored on a User's device by their web browser for record-keeping purposes and site preferences.
 
-c. Maintenance, technical problems, server failures, updates, third-party restrictions, or other circumstances may temporarily affect the availability of VDOWN.
+Users may configure their web browsers to **refuse cookies** or notify them whenever cookies are sent. Note that disabling cookies may affect the functionality of certain parts of our Site or third-party ad partners.
 
-d. We shall not be held responsible for any inconvenience, loss, or damage resulting from temporary service interruptions or modifications, to the extent permitted by applicable law.
+## 4. How We Use Collected Information
 
-11. Disclaimer of Warranties
+**VDOWN may collect and use Users' information for the following purposes:**
 
-a. VDOWN and all its Services are provided on an "AS IS" and "AS AVAILABLE" basis without warranties or guarantees of any kind, whether express, implied, or statutory, except where such exclusions are prohibited by law.
+- **To improve our Site:** Feedback and usage metrics help us refine layout, speed, and overall user experience.
+- **To improve our services:** Technical diagnostics help us identify errors, optimize stream resolution, and keep video downloading reliable.
+- **To respond to support inquiries:** Information submitted through our Contact page is used to answer questions and resolve reported link issues.
+- **To maintain website security:** Technical signals help detect automated abuse, prevent rate-limit violations, and protect our infrastructure.
 
-b. We do not guarantee that:
+## 5. How We Protect Your Information
 
-- The Website will always be available, secure, or error-free.
-- All video links or third-party platforms will be supported.
-- Downloads will always be successful, complete, or available in a particular format or quality.
-- The information or results provided through our Services will always be accurate or reliable.
-- Any technical errors, bugs, or interruptions will be corrected within a particular period.
+We adopt appropriate data collection, storage, processing, and security practices to protect against unauthorized access, alteration, disclosure, or destruction of personal information stored on our Site.
 
-c. You use VDOWN entirely at your own discretion and risk.
+While we take reasonable steps to safeguard information, **no method of Internet transmission or electronic storage is 100% secure**, and we cannot guarantee absolute security.
 
-d. We do not guarantee the legality, ownership, copyright status, or suitability of any content accessed through our Services.
+## 6. Sharing Your Personal Information
 
-e. You are responsible for ensuring that your use of downloaded content complies with applicable laws and the policies of the relevant content platforms.
+**We do not sell, trade, or rent Users' personal identification information to others.**
 
-12. Limitation of Liability
+We may share general demographic, technical, or aggregate usage data (that **does not identify individual Users**) with trusted affiliates, hosting/security partners, and service providers for legitimate operational purposes.
 
-a. To the fullest extent permitted by applicable law, VDOWN and its operators, affiliates, employees, partners, and service providers shall not be liable for any direct, indirect, incidental, special, consequential, or punitive damages arising from or related to:
+## 7. Aggregate and De-Identified Data
 
-- Your access to or inability to use the Website.
-- Your use or misuse of downloaded content.
-- Copyright infringement or other violations committed by users.
-- Errors, interruptions, delays, or failures affecting our Services.
-- Loss of data, profits, business opportunities, or other information.
-- Your interaction with third-party websites, platforms, or services.
-- Unauthorized access to or alteration of your information, where liability may lawfully be excluded.
+To understand overall platform demand, we may analyze traffic and extraction counts in **aggregate or de-identified form**. This information does not identify individual Users.
 
-b. VDOWN shall not be responsible for any claims, disputes, or legal consequences resulting from your unauthorized downloading, reproduction, distribution, or commercial use of third-party content.
+## 8. Third-Party Websites
 
-c. Nothing in these Terms excludes or limits liability that cannot legally be excluded or limited under applicable law.
+Users may encounter advertisements or links on **vdown.one** that direct to external third-party websites. **We do not control the content or privacy practices** of external websites, and we encourage Users to review the privacy policies of any third-party site they visit.
 
-13. Indemnification
+## 9. Advertising & Google AdSense
 
-a. You agree to indemnify and hold harmless VDOWN, its operators, affiliates, employees, partners, and service providers from and against reasonable claims, liabilities, damages, losses, costs, and expenses, including reasonable legal fees, arising from:
+Advertisements displayed on **vdown.one** may be served by third-party advertising partners, including **Google AdSense**. Google and its partners may use cookies or web beacons to serve ads based on Users' prior visits to this and other websites.
 
-- Your violation of these Terms.
-- Your misuse of VDOWN or its Services.
-- Your infringement of copyright, intellectual property, privacy, or other rights belonging to third parties.
-- Your violation of applicable laws or regulations.
-- Any claim arising from content you access, download, distribute, or otherwise use through VDOWN.
+- **Google Privacy & Terms:** https://policies.google.com/technologies/ads
+- **Manage Personalized Ads:** https://adssettings.google.com/
 
-b. This obligation shall apply to the extent permitted by applicable law.
+Disabling personalized advertising does not necessarily stop advertisements from appearing, though ads will be less tailored to your interests.
 
-14. Termination of Access
+## 10. Changes to This Privacy Policy
 
-a. We reserve the right to suspend, restrict, or terminate your access to VDOWN at any time if we determine that you have violated these Terms or misused our Services.
+**VDOWN reserves the right to update this Privacy Policy at any time.** When changes are made, we will update this page accordingly. Your continued use of **vdown.one** after updates are published constitutes acceptance of the revised policy.
 
-b. We may also restrict access where necessary to protect the security, functionality, or integrity of the Website.
+## 11. Your Acceptance & Contacting Us
 
-c. Upon termination, your right to use the affected Services will immediately cease.
+By using **vdown.one**, you acknowledge that you have read and understood this Privacy Policy. If you do not agree, please discontinue using our Site.
 
-d. Any provisions of these Terms that by their nature should survive termination shall remain in effect, including intellectual property provisions, disclaimers, limitations of liability, and indemnification obligations.
+If you have any questions, concerns, or privacy requests, please reach out through our **Contact Us** page on **vdown.one**.`,
+    disclaimerPageContent: `## Service & Copyright Disclaimer
 
-15. Changes to These Terms
+**VDOWN (vdown.one) does not host any copyrighted videos on its servers.** All videos and audio tracks that you download are hosted directly on **YouTube, TikTok, or Facebook CDNs**.
 
-a. We reserve the right to update, modify, or replace these Terms at any time.
+## No Third-Party Affiliation
 
-b. Any changes will become effective when the revised Terms are published on this page, unless otherwise stated.
-
-c. We may update the "Last Updated" date to reflect significant revisions.
-
-d. Your continued use of VDOWN after changes are published constitutes your acceptance of the revised Terms, subject to applicable law.
-
-e. We encourage users to review this page periodically to stay informed about our Terms of Use.
-
-16. Governing Law and Dispute Resolution
-
-a. These Terms shall be governed by and interpreted in accordance with the applicable laws of the jurisdiction in which VDOWN is legally operated, without regard to conflict-of-law principles.
-
-b. Any dispute arising from or relating to your use of VDOWN shall, where possible, be resolved through good-faith discussions between the parties.
-
-c. Where an amicable resolution cannot be reached, disputes shall be submitted to the competent courts with jurisdiction under applicable law.
-
-d. Nothing in this section prevents either party from exercising any legal rights or remedies available under applicable consumer protection laws.
-
-17. General Provisions
-
-a. Entire Agreement: These Terms, together with our Privacy Policy and other applicable policies published on the Website, constitute the agreement governing your use of VDOWN.
-
-b. Severability: If any provision of these Terms is found to be invalid or unenforceable, the remaining provisions shall continue in full force and effect.
-
-c. No Waiver: Our failure to enforce any provision of these Terms shall not constitute a waiver of our right to enforce that provision in the future.
-
-d. Assignment: You may not transfer or assign your rights or obligations under these Terms without our prior written consent. We may transfer our rights and obligations where permitted by applicable law.
-
-e. Headings: Section headings are provided for convenience and do not affect the interpretation of these Terms.
-
-f. Electronic Communications: By using VDOWN, you agree that we may communicate with you electronically where appropriate and legally permitted.
-
-g. Language: These Terms are written in English. Where translations are provided, the English version shall prevail to the extent permitted by applicable law.
-
-18. Contact Us
-
-If you have questions, concerns, suggestions, or complaints regarding these Terms of Use or the operation of VDOWN, please contact us through our official Contact Us page or the contact email address published on our Website.
-
-Thank you for using VDOWN.
-
-We appreciate your trust and encourage you to use our Services responsibly and in accordance with applicable laws and regulations.`,
-    privacyPageContent: `This Privacy Policy explains how VDOWN ("we," "us," or "our") collects, uses, maintains, and discloses information from users ("Users") of the VDOWN website ("Site"). This Privacy Policy applies to the Site and all products, features, and services offered by VDOWN.
-
-Personal Identification Information
-
-We may collect personal identification information from Users in various ways when they interact with our Site, services, features, or resources. Users may visit our Site anonymously without providing any personal information.
-
-We collect personal identification information only when Users voluntarily submit it to us. Users may always choose not to provide such information, although doing so may limit their ability to access or use certain features or services on the Site.
-
-Non-Personal Identification Information
-
-We may collect non-personal identification information whenever Users interact with our Site. This information may include browser type, device type, operating system, Internet service provider, IP address, connection details, and other technical information about how Users access and interact with our Site.
-
-We use this information to understand how visitors use our services, improve website performance, and enhance the overall user experience.
-
-Web Browser Cookies
-
-Our Site may use cookies to improve the User experience. Cookies are small data files stored on a User's device by their web browser for record-keeping purposes and, in some cases, to collect information about how the Site is used.
-
-Users may configure their web browsers to refuse cookies or notify them whenever cookies are being sent. However, disabling cookies may affect the functionality of certain parts of our Site.
-
-How We Use Collected Information
-
-VDOWN may collect and use Users' information for the following purposes:
-
-- To improve our Site: We may use feedback and usage information to improve our website, features, services, and overall user experience.
-- To improve our services: Technical and usage information may help us identify problems, optimize performance, and make our video-downloading tools more reliable.
-- To send periodic emails: If a User voluntarily subscribes to our mailing list, we may send emails containing website updates, announcements, news, and information about our services. Users may unsubscribe at any time by following the instructions provided in our emails or contacting us through our Site.
-- To maintain website security: We may use technical information to detect suspicious activity, prevent abuse, and protect our Site against unauthorized access.
-
-How We Protect Your Information
-
-We adopt appropriate data collection, storage, processing, and security practices to protect against unauthorized access, alteration, disclosure, or destruction of personal information and other data stored on our Site.
-
-Although we take reasonable steps to protect Users' information, no method of transmitting or storing information over the Internet is completely secure. Therefore, we cannot guarantee absolute security.
-
-Sharing Your Personal Information
-
-We do not sell, trade, or rent Users' personal identification information to others.
-
-We may share general demographic, technical, and advertising-related information that does not identify individual Users with our business partners, trusted affiliates, advertisers, and service providers for legitimate business purposes.
-
-We may also use third-party service providers to help operate our business and the Site, manage website activities, analyze traffic, deliver advertisements, or administer communications such as newsletters and surveys.
-
-Where necessary, information may be shared with these third parties to perform specific services on our behalf, subject to applicable privacy requirements.
-
-Information collected through your use of VDOWN may also be processed by third-party analytics, hosting, security, and advertising providers as described in this Privacy Policy.
-
-Aggregate and/or De-Identified Data
-
-To better understand how our Site is used, we may analyze information in aggregate or de-identified form. This information helps us operate, maintain, manage, and improve our website and services.
-
-Aggregate and de-identified information does not directly identify individual Users. We may share such information with service providers, affiliates, business partners, agents, and other third parties for analytics, advertising, research, and other lawful business purposes.
-
-Third-Party Websites
-
-Users may encounter advertisements, links, or other content on our Site that direct them to the websites and services of our partners, suppliers, advertisers, sponsors, licensors, and other third parties.
-
-We do not control the content, privacy practices, or policies of these external websites and are not responsible for their activities.
-
-These third-party websites may have their own privacy policies and terms of service. Visiting or interacting with any external website is subject to its respective terms and privacy practices.
-
-We encourage Users to review the privacy policies of third-party websites before providing them with personal information.
-
-Advertising
-
-Advertisements displayed on our Site may be delivered by third-party advertising partners. These advertising partners may use cookies, web beacons, or similar technologies to recognize Users' devices and collect information about their visits to this and other websites.
-
-This information may be used to provide advertisements that are more relevant to Users' interests.
-
-Our Privacy Policy does not govern the use of cookies or other tracking technologies by third-party advertisers. Users should consult the respective privacy policies of these advertising providers for more information about their data collection and advertising practices.
-
-Google AdSense
-
-Some advertisements on VDOWN may be served by Google AdSense.
-
-Google and its advertising partners may use cookies and similar technologies to display advertisements based on Users' previous visits to our Site and other websites.
-
-These technologies may help deliver personalized advertisements based on browsing activity and interests.
-
-Users can learn more about how Google uses information from websites and applications that use its services by visiting Google's Privacy & Terms page:
-
-https://policies.google.com/technologies/ads
-
-Users may also manage or disable personalized advertising through Google's Ads Settings:
-
-https://adssettings.google.com/
-
-Please note that disabling personalized advertising does not necessarily mean that Users will stop seeing advertisements.
-
-Changes to This Privacy Policy
-
-VDOWN reserves the right to update this Privacy Policy at any time.
-
-When changes are made, we will update the revision date on this page. We encourage Users to review this page periodically to stay informed about how we collect, use, and protect their information.
-
-Your continued use of the Site after any changes to this Privacy Policy have been published constitutes your acceptance of those changes.
-
-Your Acceptance of These Terms
-
-By using VDOWN, you acknowledge that you have read and understood this Privacy Policy and agree to its terms.
-
-If you do not agree with this Privacy Policy, please discontinue using our Site.
-
-Your continued use of the Site following the publication of changes to this Privacy Policy will be considered acceptance of those changes.
-
-Contacting Us
-
-If you have any questions, concerns, or requests regarding this Privacy Policy, our website, or our privacy practices, please contact us through our Contact Page or the contact information provided on our Site.
-
-By contacting us, you also acknowledge that your communication may be processed in accordance with our Privacy Policy.
-
-We appreciate your trust in VDOWN and are committed to respecting your privacy while you use our services.`,
-    disclaimerPageContent:
-      'VDOWN does not host any copyrighted videos on its servers. All videos and audio tracks that you download are hosted directly on YouTube, TikTok, or Facebook CDNs. VDOWN is an independent Social Media Services utility and is not affiliated with or endorsed by Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook).',
+**VDOWN** is an independent Social Media Services utility and is **not affiliated with, endorsed by, or sponsored by** Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook). Users are solely responsible for complying with copyright laws and platform terms.`,
 
     youtubeEnabled: true,
     tiktokEnabled: true,
@@ -623,7 +449,7 @@ We appreciate your trust in VDOWN and are committed to respecting your privacy w
     maxDownloadSizeMb: 1024,
     defaultQuality: '1080p',
     cacheRetentionHours: 24,
-    robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nSitemap: https://vdown.net/sitemap.xml',
+    robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nSitemap: https://vdown.one/sitemap.xml',
     enableSitemap: true,
   },
   updates: [
@@ -728,94 +554,55 @@ We appreciate your trust in VDOWN and are committed to respecting your privacy w
       category: 'general',
     },
   ],
-  logs: [
-    {
-      id: 'log-101',
-      timestamp: new Date(Date.now() - 1000 * 60 * 4).toISOString(),
-      platform: 'tiktok',
-      title: 'Behind the scenes coastal drone cinematography #drone #4k',
-      url: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
-      quality: '1080p HD (No Watermark)',
-      ext: 'mp4',
-      size: '14.2 MB',
-      status: 'completed',
-      durationMs: 420,
-      clientRegion: 'US-East',
-    },
-    {
-      id: 'log-102',
-      timestamp: new Date(Date.now() - 1000 * 60 * 11).toISOString(),
-      platform: 'youtube',
-      title: 'Big Buck Bunny 60fps 4K — Official Blender Open Movie',
-      url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
-      quality: '1080p Full HD',
-      ext: 'mp4',
-      size: '48.6 MB',
-      status: 'completed',
-      durationMs: 580,
-      clientRegion: 'EU-West',
-    },
-    {
-      id: 'log-103',
-      timestamp: new Date(Date.now() - 1000 * 60 * 19).toISOString(),
-      platform: 'facebook',
-      title: 'How to Share With Just Friends — Facebook Watch HD',
-      url: 'https://www.facebook.com/watch/?v=10153231379946729',
-      quality: '720p HD (Normal)',
-      ext: 'mp4',
-      size: '11.6 MB',
-      status: 'completed',
-      durationMs: 390,
-      clientRegion: 'AP-South',
-    },
-  ],
-  messages: [
-    {
-      id: 'msg-1',
-      name: 'Marcus Vance',
-      email: 'marcus.v@example.com',
-      subject: 'Facebook Reel share/v link support',
-      videoUrl: 'https://www.facebook.com/share/v/15kLp92a/',
-      message:
-        'Just wanted to say thank you for fixing the new facebook.com/share/v/ shortlinks! Works super fast on iOS Safari now.',
-      status: 'resolved',
-      createdAt: new Date(Date.now() - 1000 * 60 * 60 * 5).toISOString(),
-    },
-    {
-      id: 'msg-2',
-      name: 'Elena Rostova',
-      email: 'elena.creator@example.com',
-      subject: 'Batch downloading TikTok clips without watermark',
-      videoUrl: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
-      message:
-        'Can we get a 320kbps MP3 option for TikTok original sounds as well? Love the site layout!',
-      status: 'new',
-      createdAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
-    },
-  ],
+  logs: [],
+  messages: [],
   stats: {
-    totalDownloads: 148925,
-    totalResolved: 184315,
-    bandwidthTransferredGb: 4128.5,
-    avgResponseTimeMs: 412,
-    successRate: 99.4,
+    totalDownloads: 0,
+    totalResolved: 0,
+    bandwidthTransferredGb: 0,
+    avgResponseTimeMs: 0,
+    successRate: 0,
     byPlatform: {
-      youtube: 64212,
-      tiktok: 49851,
-      facebook: 34862,
+      youtube: 0,
+      tiktok: 0,
+      facebook: 0,
     },
-    dailyActivity: [
-      { date: 'Oct 28', youtube: 2140, tiktok: 1680, facebook: 1290 },
-      { date: 'Oct 29', youtube: 1980, tiktok: 1740, facebook: 1180 },
-      { date: 'Oct 30', youtube: 2390, tiktok: 1920, facebook: 1410 },
-      { date: 'Oct 31', youtube: 2610, tiktok: 2150, facebook: 1530 },
-      { date: 'Nov 01', youtube: 2840, tiktok: 2380, facebook: 1690 },
-      { date: 'Nov 02', youtube: 3110, tiktok: 2590, facebook: 1840 },
-      { date: 'Nov 03', youtube: 3292, tiktok: 2741, facebook: 1952 },
-    ],
+    dailyActivity: Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(Date.now() - (6 - idx) * 86400000);
+      return {
+        date: d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        youtube: 0,
+        tiktok: 0,
+        facebook: 0,
+      };
+    }),
   },
   resolvedCache: {},
 };
+
+function buildZeroStats(): AdminStats {
+  return {
+    totalDownloads: 0,
+    totalResolved: 0,
+    bandwidthTransferredGb: 0,
+    avgResponseTimeMs: 0,
+    successRate: 0,
+    byPlatform: {
+      youtube: 0,
+      tiktok: 0,
+      facebook: 0,
+    },
+    dailyActivity: Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(Date.now() - (6 - idx) * 86400000);
+      return {
+        date: d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' }),
+        youtube: 0,
+        tiktok: 0,
+        facebook: 0,
+      };
+    }),
+  };
+}
 
 function loadDb(): DatabaseSchema {
   try {
@@ -833,19 +620,30 @@ function loadDb(): DatabaseSchema {
         ...(parsed.settings || {}),
         aboutPageContent:
           !parsed.settings?.aboutPageContent ||
-          parsed.settings.aboutPageContent.startsWith('VDOWN is a high-speed online video downloader')
+          parsed.settings.aboutPageContent.startsWith('VDOWN is a high-speed online video downloader') ||
+          !parsed.settings.aboutPageContent.includes('## ')
             ? INITIAL_DB.settings.aboutPageContent
             : parsed.settings.aboutPageContent,
         termsPageContent:
           !parsed.settings?.termsPageContent ||
-          parsed.settings.termsPageContent.startsWith('By using VDOWN, you agree to download videos solely')
+          parsed.settings.termsPageContent.startsWith('By using VDOWN, you agree to download videos solely') ||
+          !parsed.settings.termsPageContent.includes('## ')
             ? INITIAL_DB.settings.termsPageContent
             : parsed.settings.termsPageContent,
         privacyPageContent:
           !parsed.settings?.privacyPageContent ||
-          parsed.settings.privacyPageContent.startsWith('VDOWN does not require user registration')
+          parsed.settings.privacyPageContent.startsWith('VDOWN does not require user registration') ||
+          !parsed.settings.privacyPageContent.includes('## ')
             ? INITIAL_DB.settings.privacyPageContent
             : parsed.settings.privacyPageContent,
+        disclaimerPageContent:
+          !parsed.settings?.disclaimerPageContent ||
+          !parsed.settings.disclaimerPageContent.includes('## ')
+            ? INITIAL_DB.settings.disclaimerPageContent
+            : parsed.settings.disclaimerPageContent,
+        robotsTxtContent: parsed.settings?.robotsTxtContent
+          ? String(parsed.settings.robotsTxtContent).replace(/vdown\.net/gi, 'vdown.one')
+          : INITIAL_DB.settings.robotsTxtContent,
         brandColor: parsed.settings?.brandColor || '#00a950',
         sampleLinks:
           Array.isArray(parsed.settings?.sampleLinks) && parsed.settings.sampleLinks.length > 0
@@ -892,10 +690,31 @@ function loadDb(): DatabaseSchema {
         }
       }
 
+      // Reset previously seeded demo stats & demo logs to zero so real usage grows cleanly
+      const hasLegacySeedStats =
+        parsed.stats?.totalDownloads === 148925 ||
+        parsed.stats?.totalResolved === 184315 ||
+        parsed.stats?.dailyActivity?.[0]?.date === 'Oct 28';
+
+      const cleanStats = hasLegacySeedStats
+        ? buildZeroStats()
+        : parsed.stats || buildZeroStats();
+
+      const cleanLogs = Array.isArray(parsed.logs)
+        ? parsed.logs.filter((l: DownloadLog) => !['log-101', 'log-102', 'log-103'].includes(l.id))
+        : [];
+
+      const cleanMessages = Array.isArray(parsed.messages)
+        ? parsed.messages.filter((m: ContactMessage) => !['msg-1', 'msg-2'].includes(m.id))
+        : [];
+
       return {
         ...INITIAL_DB,
         ...parsed,
         settings: mergedSettings,
+        stats: cleanStats,
+        logs: cleanLogs,
+        messages: cleanMessages,
       };
     }
     fs.writeFileSync(DB_FILE, JSON.stringify(INITIAL_DB, null, 2), 'utf-8');
@@ -3797,7 +3616,15 @@ async function startServer() {
 
       const elapsed = Date.now() - startTime;
       db.resolvedCache[resolved.id] = resolved;
+      const prevResolved = db.stats.totalResolved;
       db.stats.totalResolved += 1;
+      db.stats.avgResponseTimeMs =
+        prevResolved === 0
+          ? elapsed
+          : Math.round((db.stats.avgResponseTimeMs * prevResolved + elapsed) / db.stats.totalResolved);
+      db.stats.successRate = Number(
+        Math.min(100, Math.max(0, ((db.stats.totalResolved) / Math.max(1, db.stats.totalResolved)) * 100)).toFixed(1)
+      );
 
       const logEntry: DownloadLog = {
         id: `log-${Date.now()}`,
@@ -4002,7 +3829,15 @@ async function startServer() {
         db.stats.byPlatform[platform] += 1;
       }
       db.stats.bandwidthTransferredGb = Number((db.stats.bandwidthTransferredGb + 0.018).toFixed(3));
-      const todaySlot = db.stats.dailyActivity[db.stats.dailyActivity.length - 1];
+      const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+      let todaySlot = db.stats.dailyActivity[db.stats.dailyActivity.length - 1];
+      if (!todaySlot || todaySlot.date !== todayStr) {
+        db.stats.dailyActivity.push({ date: todayStr, youtube: 0, tiktok: 0, facebook: 0 });
+        if (db.stats.dailyActivity.length > 7) {
+          db.stats.dailyActivity = db.stats.dailyActivity.slice(-7);
+        }
+        todaySlot = db.stats.dailyActivity[db.stats.dailyActivity.length - 1];
+      }
       if (todaySlot && todaySlot[platform] !== undefined) {
         todaySlot[platform] += 1;
       }
@@ -4314,11 +4149,19 @@ async function startServer() {
     }
   });
 
+  // Reset analytics stats & logs to zero
+  app.post('/api/admin/stats/reset', (_req, res) => {
+    db.stats = buildZeroStats();
+    db.logs = [];
+    saveDb();
+    res.json({ stats: db.stats, logs: db.logs });
+  });
+
   const resolveRequestOrigin = (req: express.Request): string => {
     const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
     const proto = forwardedProto || req.protocol || 'https';
     const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
-    const host = forwardedHost || req.get('host') || 'vdown.net';
+    const host = forwardedHost || req.get('host') || 'vdown.one';
     return `${proto}://${host}`;
   };
 
@@ -4326,7 +4169,7 @@ async function startServer() {
     const origin = resolveRequestOrigin(req);
     res.type('text/plain');
     const customRobots = (db.settings.robotsTxtContent || '').replace(
-      /https?:\/\/vdown\.net/gi,
+      /https?:\/\/vdown\.(?:net|one)/gi,
       origin
     );
     res.send(
