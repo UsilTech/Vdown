@@ -861,10 +861,26 @@ export default function App() {
     }
   }, [selectedPlatformMode, settings.seo]);
 
+  const customCodeHydratedRef = useRef(false);
+
   // 2. Custom Code Inserter (Header, Body, Footer) with script evaluation
   useEffect(() => {
     const custom = settings.customCode;
     if (!custom) return;
+
+    // On initial client hydration, skip duplicating tags already rendered server-side
+    if (!customCodeHydratedRef.current) {
+      customCodeHydratedRef.current = true;
+      const headHtml = document.head.innerHTML;
+      const bodyHtml = document.body.innerHTML;
+      if (
+        headHtml.includes('<!-- vdown-ssr-head -->') ||
+        bodyHtml.includes('<!-- vdown-ssr-body -->') ||
+        bodyHtml.includes('<!-- vdown-ssr-footer -->')
+      ) {
+        return;
+      }
+    }
 
     const injectHtmlWithExecutableScripts = (
       containerId: string,
@@ -897,16 +913,47 @@ export default function App() {
       });
     };
 
-    // Header Code (<head>)
+    // Header Code (<head>) - append elements directly into document.head (no <div> inside <head>)
+    document.querySelectorAll('[data-vdown-custom-head="1"]').forEach((el) => el.remove());
+    const legacyHeadContainer = document.getElementById('vdown-header-code-container');
+    if (legacyHeadContainer) legacyHeadContainer.remove();
+
     if (custom.enableHeaderCode && custom.headerCode && custom.headerCode.trim()) {
-      injectHtmlWithExecutableScripts(
-        'vdown-header-code-container',
-        custom.headerCode,
-        document.head
-      );
-    } else {
-      const existing = document.getElementById('vdown-header-code-container');
-      if (existing) existing.remove();
+      const tpl = document.createElement('template');
+      tpl.innerHTML = custom.headerCode;
+      Array.from(tpl.content.childNodes).forEach((node) => {
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        const el = node as Element;
+        const tag = el.tagName.toLowerCase();
+        if (tag === 'meta') {
+          const name = el.getAttribute('name');
+          const content = el.getAttribute('content');
+          if (
+            name &&
+            content &&
+            document.head.querySelector(`meta[name="${CSS.escape(name)}"][content="${CSS.escape(content)}"]`)
+          ) {
+            return;
+          }
+        }
+        if (tag === 'script') {
+          const src = el.getAttribute('src');
+          if (src && document.head.querySelector(`script[src="${CSS.escape(src)}"]`)) {
+            return;
+          }
+          const newScript = document.createElement('script');
+          Array.from(el.attributes).forEach((attr) => {
+            newScript.setAttribute(attr.name, attr.value);
+          });
+          newScript.textContent = el.textContent;
+          newScript.setAttribute('data-vdown-custom-head', '1');
+          document.head.appendChild(newScript);
+        } else {
+          const cloned = el.cloneNode(true) as Element;
+          cloned.setAttribute('data-vdown-custom-head', '1');
+          document.head.appendChild(cloned);
+        }
+      });
     }
 
     // Body Code (Top of <body>)

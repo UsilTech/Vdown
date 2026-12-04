@@ -29,6 +29,5 @@ Then in **cPanel -> Git Version Control -> Manage -> Pull or Deploy**:
    - **Application root**: Your chosen repository path from Git Version Control
    - **Application URL**: Your domain or subdomain
    - **Application startup file**: `app.js`
-2. Click **Save** / **Create**, then click **Run NPM Install**.
-3. Click **Run JS Script** -> **`build`** (or run `npm run build` inside the app's virtual environment in Terminal).
-4. Click **Restart** in **Setup Node.js App**.
+2. Click **Save** / **Create**, then click **Run NPM Install** (only needed on initial setup or when `package.json` changes).
+3. Click **Restart** in **Setup Node.js App**. (`app.js` automatically rebuilds `dist/` and `server-dist.cjs` whenever Git pulls newer source files.)

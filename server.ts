@@ -4363,6 +4363,49 @@ async function startServer() {
 </urlset>`);
   });
 
+  const injectHtmlCustomizations = (html: string): string => {
+    let out = html;
+    const custom = db.settings?.customCode;
+    const seoHome = db.settings?.seo?.homepage;
+
+    if (seoHome) {
+      if (seoHome.title) {
+        const safeTitle = seoHome.title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+      }
+      if (seoHome.description) {
+        const safeDesc = seoHome.description.replace(/"/g, '&quot;');
+        out = out.replace(
+          /<meta\s+name=["']description["'][^>]*>/i,
+          `<meta name="description" content="${safeDesc}" />`
+        );
+      }
+    }
+
+    if (custom?.enableHeaderCode && custom.headerCode?.trim()) {
+      out = out.replace(
+        /<\/head>/i,
+        `<!-- vdown-ssr-head -->\n${custom.headerCode.trim()}\n</head>`
+      );
+    }
+
+    if (custom?.enableBodyCode && custom.bodyCode?.trim()) {
+      out = out.replace(
+        /(<body[^>]*>)/i,
+        `$1\n<!-- vdown-ssr-body -->\n${custom.bodyCode.trim()}`
+      );
+    }
+
+    if (custom?.enableFooterCode && custom.footerCode?.trim()) {
+      out = out.replace(
+        /<\/body>/i,
+        `<!-- vdown-ssr-footer -->\n${custom.footerCode.trim()}\n</body>`
+      );
+    }
+
+    return out;
+  };
+
   const distPath = path.join(__dirname, 'dist');
   const isProd =
     process.env.VDOWN_PRODUCTION === '1' ||
@@ -4379,11 +4422,47 @@ async function startServer() {
       server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
+
+    app.use(async (req, res, next) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/@') ||
+        req.path.startsWith('/src/') ||
+        req.path.startsWith('/node_modules/') ||
+        (req.path !== '/' && req.path !== '/index.html' && /\.[a-z0-9]+$/i.test(req.path))
+      ) {
+        return next();
+      }
+      try {
+        const template = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res
+          .status(200)
+          .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' })
+          .send(injectHtmlCustomizations(transformed));
+      } catch (e) {
+        next(e);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { index: false }));
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      const indexFile = path.join(distPath, 'index.html');
+      try {
+        const rawHtml = fs.readFileSync(indexFile, 'utf-8');
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+          })
+          .send(injectHtmlCustomizations(rawHtml));
+      } catch {
+        res.sendFile(indexFile);
+      }
     });
   }
 
