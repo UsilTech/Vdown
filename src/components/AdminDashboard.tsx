@@ -422,7 +422,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogTitle: 'VDOWN — Multi-Platform Video Downloader',
         ogDescription:
           'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       youtube: {
@@ -434,7 +434,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogTitle: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
         ogDescription:
           'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       tiktok: {
@@ -446,7 +446,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogTitle: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
         ogDescription:
           'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       facebook: {
@@ -458,7 +458,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogTitle: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
         ogDescription:
           'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
     };
@@ -2411,7 +2411,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           type="text"
                           value={currentMeta.ogImage || ''}
                           onChange={(e) => updateCurrentMeta('ogImage', e.target.value)}
-                          placeholder="/favicon.svg or full image URL (1200x630 recommended)"
+                          placeholder="/og-image.png or full image URL (1200x630 recommended)"
                           className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded focus:outline-none focus:border-[#00a950]"
                         />
                       </div>

@@ -424,7 +424,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
       ogTitle: 'VDOWN — Multi-Platform Video Downloader',
       ogDescription:
         'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
-      ogImage: '/favicon.svg',
+      ogImage: '/og-image.png',
       canonicalUrl: '',
     },
     youtube: {
@@ -436,7 +436,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
       ogTitle: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
       ogDescription:
         'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
-      ogImage: '/favicon.svg',
+      ogImage: '/og-image.png',
       canonicalUrl: '',
     },
     tiktok: {
@@ -448,7 +448,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
       ogTitle: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
       ogDescription:
         'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
-      ogImage: '/favicon.svg',
+      ogImage: '/og-image.png',
       canonicalUrl: '',
     },
     facebook: {
@@ -460,7 +460,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
       ogTitle: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
       ogDescription:
         'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
-      ogImage: '/favicon.svg',
+      ogImage: '/og-image.png',
       canonicalUrl: '',
     },
   },
@@ -663,16 +663,26 @@ export default function App() {
       el.setAttribute('content', content);
     };
 
+    const rawImg =
+      !currentSeo.ogImage || currentSeo.ogImage.endsWith('.svg')
+        ? '/og-image.png'
+        : currentSeo.ogImage;
+    const absImg = /^https?:\/\//i.test(rawImg)
+      ? rawImg
+      : `${window.location.origin}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+
     setMeta('description', currentSeo.description);
     setMeta('keywords', currentSeo.keywords);
+    setMeta('og:url', currentSeo.canonicalUrl || window.location.href, true);
     setMeta('og:title', currentSeo.ogTitle || currentSeo.title, true);
     setMeta('og:description', currentSeo.ogDescription || currentSeo.description, true);
-    setMeta('og:image', currentSeo.ogImage || '/og-image.png', true);
+    setMeta('og:image', absImg, true);
+    setMeta('og:image:secure_url', absImg, true);
     setMeta('og:type', 'website', true);
     setMeta('twitter:card', 'summary_large_image');
     setMeta('twitter:title', currentSeo.ogTitle || currentSeo.title);
     setMeta('twitter:description', currentSeo.ogDescription || currentSeo.description);
-    setMeta('twitter:image', currentSeo.ogImage || '/og-image.png');
+    setMeta('twitter:image', absImg);
 
     let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     if (currentSeo.canonicalUrl) {

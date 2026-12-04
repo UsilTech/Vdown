@@ -384,7 +384,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
         ogTitle: 'VDOWN — Multi-Platform Video Downloader',
         ogDescription:
           'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       youtube: {
@@ -396,7 +396,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
         ogTitle: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
         ogDescription:
           'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       tiktok: {
@@ -408,7 +408,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
         ogTitle: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
         ogDescription:
           'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
       facebook: {
@@ -420,7 +420,7 @@ If you have any questions, concerns, or privacy requests, please reach out throu
         ogTitle: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
         ogDescription:
           'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
-        ogImage: '/favicon.svg',
+        ogImage: '/og-image.png',
         canonicalUrl: '',
       },
     },
@@ -667,10 +667,39 @@ function loadDb(): DatabaseSchema {
                 ? 'VDOWN — Multi-Platform Video Downloader'
                 : parsed.settings?.seo?.homepage?.ogTitle ||
                   'VDOWN — Multi-Platform Video Downloader',
+            ogImage:
+              !parsed.settings?.seo?.homepage?.ogImage ||
+              parsed.settings.seo.homepage.ogImage === '/favicon.svg'
+                ? '/og-image.png'
+                : parsed.settings.seo.homepage.ogImage,
           },
-          youtube: { ...INITIAL_DB.settings.seo.youtube, ...(parsed.settings?.seo?.youtube || {}) },
-          tiktok: { ...INITIAL_DB.settings.seo.tiktok, ...(parsed.settings?.seo?.tiktok || {}) },
-          facebook: { ...INITIAL_DB.settings.seo.facebook, ...(parsed.settings?.seo?.facebook || {}) },
+          youtube: {
+            ...INITIAL_DB.settings.seo.youtube,
+            ...(parsed.settings?.seo?.youtube || {}),
+            ogImage:
+              !parsed.settings?.seo?.youtube?.ogImage ||
+              parsed.settings.seo.youtube.ogImage === '/favicon.svg'
+                ? '/og-image.png'
+                : parsed.settings.seo.youtube.ogImage,
+          },
+          tiktok: {
+            ...INITIAL_DB.settings.seo.tiktok,
+            ...(parsed.settings?.seo?.tiktok || {}),
+            ogImage:
+              !parsed.settings?.seo?.tiktok?.ogImage ||
+              parsed.settings.seo.tiktok.ogImage === '/favicon.svg'
+                ? '/og-image.png'
+                : parsed.settings.seo.tiktok.ogImage,
+          },
+          facebook: {
+            ...INITIAL_DB.settings.seo.facebook,
+            ...(parsed.settings?.seo?.facebook || {}),
+            ogImage:
+              !parsed.settings?.seo?.facebook?.ogImage ||
+              parsed.settings.seo.facebook.ogImage === '/favicon.svg'
+                ? '/og-image.png'
+                : parsed.settings.seo.facebook.ogImage,
+          },
         },
         customCode: {
           ...INITIAL_DB.settings.customCode,
@@ -4206,23 +4235,81 @@ async function startServer() {
 </urlset>`);
   });
 
-  const injectHtmlCustomizations = (html: string): string => {
+  const injectHtmlCustomizations = (html: string, req?: express.Request): string => {
     let out = html;
+    const origin = req ? resolveRequestOrigin(req) : 'https://vdown.one';
     const custom = db.settings?.customCode;
     const seoHome = db.settings?.seo?.homepage;
 
+    // Ensure JSON-LD & default https://vdown.one references point to the active request origin
+    out = out.replace(/https:\/\/vdown\.one/g, origin);
+
     if (seoHome) {
-      if (seoHome.title) {
-        const safeTitle = seoHome.title.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
-      }
-      if (seoHome.description) {
-        const safeDesc = seoHome.description.replace(/"/g, '&quot;');
+      const effectiveTitle = seoHome.title || 'VDOWN — Multi-Platform Video Downloader';
+      const safeTitle = effectiveTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const safeOgTitle = (seoHome.ogTitle || effectiveTitle).replace(/"/g, '&quot;');
+      const safeDesc = (seoHome.description || '').replace(/"/g, '&quot;');
+      const safeOgDesc = (seoHome.ogDescription || seoHome.description || '').replace(/"/g, '&quot;');
+
+      out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+      out = out.replace(
+        /<meta\s+property=["']og:title["'][^>]*>/i,
+        `<meta property="og:title" content="${safeOgTitle}" />`
+      );
+      out = out.replace(
+        /<meta\s+name=["']twitter:title["'][^>]*>/i,
+        `<meta name="twitter:title" content="${safeOgTitle}" />`
+      );
+
+      if (safeDesc) {
         out = out.replace(
           /<meta\s+name=["']description["'][^>]*>/i,
           `<meta name="description" content="${safeDesc}" />`
         );
       }
+      if (safeOgDesc) {
+        out = out.replace(
+          /<meta\s+property=["']og:description["'][^>]*>/i,
+          `<meta property="og:description" content="${safeOgDesc}" />`
+        );
+        out = out.replace(
+          /<meta\s+name=["']twitter:description["'][^>]*>/i,
+          `<meta name="twitter:description" content="${safeOgDesc}" />`
+        );
+      }
+
+      const rawOgImage =
+        !seoHome.ogImage || seoHome.ogImage.endsWith('.svg')
+          ? '/og-image.png'
+          : seoHome.ogImage.trim();
+      const absOgImage = /^https?:\/\//i.test(rawOgImage)
+        ? rawOgImage
+        : `${origin}${rawOgImage.startsWith('/') ? '' : '/'}${rawOgImage}`;
+      const safeOgImg = absOgImage.replace(/"/g, '&quot;');
+
+      out = out.replace(
+        /<meta\s+property=["']og:image["'][^>]*>/i,
+        `<meta property="og:image" content="${safeOgImg}" />`
+      );
+      out = out.replace(
+        /<meta\s+property=["']og:image:secure_url["'][^>]*>/i,
+        `<meta property="og:image:secure_url" content="${safeOgImg}" />`
+      );
+      out = out.replace(
+        /<meta\s+name=["']twitter:image["'][^>]*>/i,
+        `<meta name="twitter:image" content="${safeOgImg}" />`
+      );
+
+      const canonical = seoHome.canonicalUrl?.trim() || `${origin}/`;
+      const safeCanonical = canonical.replace(/"/g, '&quot;');
+      out = out.replace(
+        /<link\s+rel=["']canonical["'][^>]*>/i,
+        `<link rel="canonical" href="${safeCanonical}" />`
+      );
+      out = out.replace(
+        /<meta\s+property=["']og:url["'][^>]*>/i,
+        `<meta property="og:url" content="${safeCanonical}" />`
+      );
     }
 
     if (custom?.enableHeaderCode && custom.headerCode?.trim()) {
@@ -4283,7 +4370,7 @@ async function startServer() {
         res
           .status(200)
           .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' })
-          .send(injectHtmlCustomizations(transformed));
+          .send(injectHtmlCustomizations(transformed, req));
       } catch (e) {
         next(e);
       }
@@ -4292,7 +4379,7 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distPath, { index: false }));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
       const indexFile = path.join(distPath, 'index.html');
       try {
         const rawHtml = fs.readFileSync(indexFile, 'utf-8');
@@ -4302,7 +4389,7 @@ async function startServer() {
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store, no-cache, must-revalidate',
           })
-          .send(injectHtmlCustomizations(rawHtml));
+          .send(injectHtmlCustomizations(rawHtml, req));
       } catch {
         res.sendFile(indexFile);
       }
