@@ -493,8 +493,63 @@ If you have any questions, concerns, or privacy requests, please reach out throu
   enableSitemap: true,
 };
 
+const PAGE_TO_PATH: Record<Exclude<ActiveModalType, null>, string> = {
+  about: '/about',
+  contact: '/contact',
+  privacy: '/privacy-policy',
+  terms: '/terms-of-use',
+  disclaimer: '/disclaimer',
+  howto: '/how-to-use',
+  batch: '/batch-downloader',
+  extension: '/extension',
+  'admin-login': '/admin',
+};
+
+const PATH_TO_PAGE: Record<string, Exclude<ActiveModalType, null>> = {
+  '/about': 'about',
+  '/contact': 'contact',
+  '/privacy': 'privacy',
+  '/privacy-policy': 'privacy',
+  '/terms': 'terms',
+  '/terms-of-use': 'terms',
+  '/disclaimer': 'disclaimer',
+  '/how-to-use': 'howto',
+  '/howto': 'howto',
+  '/batch': 'batch',
+  '/batch-downloader': 'batch',
+  '/extension': 'extension',
+  '/admin': 'admin-login',
+};
+
+function resolveRouteFromLocation(isAuthed: boolean): {
+  viewMode: 'public' | 'admin';
+  activeModal: ActiveModalType;
+} {
+  try {
+    const rawPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    const params = new URLSearchParams(window.location.search);
+    const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+
+    if (rawPath === '/admin' || hash === 'admin' || params.get('admin') === '1') {
+      return isAuthed
+        ? { viewMode: 'admin', activeModal: null }
+        : { viewMode: 'public', activeModal: 'admin-login' };
+    }
+
+    const byPath = PATH_TO_PAGE[rawPath.toLowerCase()];
+    if (byPath) {
+      return { viewMode: 'public', activeModal: byPath };
+    }
+
+    const byHash = PATH_TO_PAGE[`/${hash}`];
+    if (byHash) {
+      return { viewMode: 'public', activeModal: byHash };
+    }
+  } catch {}
+  return { viewMode: 'public', activeModal: null };
+}
+
 export default function App() {
-  const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
     try {
       return (
@@ -505,6 +560,8 @@ export default function App() {
       return false;
     }
   });
+  const initialRoute = resolveRouteFromLocation(isAdminAuthenticated);
+  const [viewMode, setViewMode] = useState<'public' | 'admin'>(initialRoute.viewMode);
   const [lang, setLang] = useState<LanguageCode>('EN');
   const [selectedPlatformMode, setSelectedPlatformMode] = useState<
     'all' | PlatformType
@@ -514,7 +571,7 @@ export default function App() {
   const [openDropdown, setOpenDropdown] = useState<
     null | 'howto' | 'more' | 'lang'
   >(null);
-  const [activeModal, setActiveModal] = useState<ActiveModalType>(null);
+  const [activeModal, setActiveModal] = useState<ActiveModalType>(initialRoute.activeModal);
 
   // Downloader input & resolution states
   const [videoUrl, setVideoUrl] = useState('');
@@ -577,12 +634,51 @@ export default function App() {
 
   const t = TRANSLATIONS[lang];
 
+  const pushAppHistory = (
+    nextViewMode: 'public' | 'admin',
+    nextModal: ActiveModalType,
+    replace = false
+  ) => {
+    try {
+      const targetPath =
+        nextViewMode === 'admin' || nextModal === 'admin-login'
+          ? '/admin'
+          : nextModal
+            ? PAGE_TO_PATH[nextModal] || '/'
+            : '/';
+      const currentPath = (window.location.pathname.replace(/\/+$/, '') || '/') + window.location.search;
+      const curState = window.history.state as {
+        viewMode?: string;
+        activeModal?: ActiveModalType;
+      } | null;
+      const stateChanged =
+        !curState ||
+        curState.viewMode !== nextViewMode ||
+        (curState.activeModal ?? null) !== (nextModal ?? null);
+
+      if (!replace && currentPath === targetPath && !stateChanged) {
+        return;
+      }
+      const nextState = { viewMode: nextViewMode, activeModal: nextModal };
+      if (replace) {
+        window.history.replaceState(nextState, '', targetPath);
+      } else {
+        window.history.pushState(nextState, '', targetPath);
+      }
+    } catch {}
+  };
+
   const triggerAdminAccess = () => {
     if (isAdminAuthenticated) {
+      setActiveModal(null);
       setViewMode('admin');
+      pushAppHistory('admin', null);
     } else {
+      setViewMode('public');
       setActiveModal('admin-login');
+      pushAppHistory('public', 'admin-login');
     }
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const loadBootstrapData = async () => {
@@ -627,22 +723,51 @@ export default function App() {
       handleResolveUrl(urlParam);
     }
 
-    // Support direct /admin, #admin, or ?admin=1 entry for admin login
-    const hasSavedAuth =
-      localStorage.getItem('vdown_admin_auth') === 'true' ||
-      sessionStorage.getItem('vdown_admin_auth') === 'true';
+    // Ensure initial browser history entry carries the resolved route state
+    // so Back/Forward navigation stays inside the app instead of exiting immediately
+    try {
+      const hasSavedAuth =
+        localStorage.getItem('vdown_admin_auth') === 'true' ||
+        sessionStorage.getItem('vdown_admin_auth') === 'true';
+      const curRoute = resolveRouteFromLocation(hasSavedAuth);
+      window.history.replaceState(
+        { viewMode: curRoute.viewMode, activeModal: curRoute.activeModal },
+        '',
+        window.location.pathname + window.location.search + window.location.hash
+      );
+    } catch {}
 
-    if (
-      window.location.pathname === '/admin' ||
-      window.location.hash === '#admin' ||
-      params.get('admin') === '1'
-    ) {
-      if (hasSavedAuth) {
-        setViewMode('admin');
+    const handlePopState = (e: PopStateEvent) => {
+      setOpenDropdown(null);
+      const hasSavedAuth =
+        localStorage.getItem('vdown_admin_auth') === 'true' ||
+        sessionStorage.getItem('vdown_admin_auth') === 'true';
+
+      const st = e.state as {
+        viewMode?: 'public' | 'admin';
+        activeModal?: ActiveModalType;
+      } | null;
+
+      if (st && typeof st === 'object' && 'viewMode' in st) {
+        if (st.viewMode === 'admin') {
+          if (hasSavedAuth) {
+            setViewMode('admin');
+            setActiveModal(null);
+          } else {
+            setViewMode('public');
+            setActiveModal('admin-login');
+          }
+        } else {
+          setViewMode('public');
+          setActiveModal(st.activeModal ?? null);
+        }
       } else {
-        setActiveModal('admin-login');
+        const resolved = resolveRouteFromLocation(hasSavedAuth);
+        setViewMode(resolved.viewMode);
+        setActiveModal(resolved.activeModal);
       }
-    }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
 
     // Keyboard shortcut Ctrl+Shift+A / Cmd+Shift+A to open Admin Login
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -652,12 +777,17 @@ export default function App() {
           localStorage.getItem('vdown_admin_auth') === 'true' ||
           sessionStorage.getItem('vdown_admin_auth') === 'true'
         ) {
+          setActiveModal(null);
           setViewMode('admin');
+          pushAppHistory('admin', null);
         } else {
+          setViewMode('public');
           setActiveModal('admin-login');
+          pushAppHistory('public', 'admin-login');
         }
       }
     };
+    window.addEventListener('popstate', handlePopState);
     window.addEventListener('keydown', handleKeyDown);
     const handleFocusRefresh = () => {
       loadBootstrapData();
@@ -676,6 +806,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
     window.addEventListener('storage', handleStorageRefresh);
     return () => {
+      window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('focus', handleFocusRefresh);
       document.removeEventListener('visibilitychange', handleVisibilityRefresh);
@@ -917,8 +1048,17 @@ export default function App() {
     }
   };
 
-  const handleSelectPlatformMode = (mode: 'all' | PlatformType) => {
+  const closeFullPage = (_smooth = true) => {
+    setViewMode('public');
     setActiveModal(null);
+    pushAppHistory('public', null);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleSelectPlatformMode = (mode: 'all' | PlatformType) => {
+    if (activeModal !== null || viewMode !== 'public') {
+      closeFullPage(false);
+    }
     setSelectedPlatformMode(mode);
     setVideoUrl('');
     setResolveError(null);
@@ -928,8 +1068,10 @@ export default function App() {
   };
 
   const openFullPage = (page: ActiveModalType) => {
+    setViewMode('public');
     setActiveModal(page);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    pushAppHistory('public', page);
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const preloadedBlobsRef = useRef<Record<string, string>>({});
@@ -1185,8 +1327,7 @@ export default function App() {
     return (
       <AdminDashboard
         onBackToSite={() => {
-          setActiveModal(null);
-          setViewMode('public');
+          closeFullPage(true);
           loadBootstrapData();
         }}
         onLogout={() => {
@@ -1195,10 +1336,10 @@ export default function App() {
           setIsAdminAuthenticated(false);
           setViewMode('public');
           setActiveModal('admin-login');
+          pushAppHistory('public', 'admin-login', true);
         }}
         onTestUrlInDownloader={(testUrl) => {
-          setViewMode('public');
-          setActiveModal(null);
+          closeFullPage(true);
           setVideoUrl(testUrl);
           handleResolveUrl(testUrl);
         }}
@@ -1265,7 +1406,7 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen w-full max-w-full pt-14 flex flex-col bg-white text-slate-800"
+      className="min-h-screen w-full pt-14 flex flex-col bg-white text-slate-800"
       onClick={() => {
         if (openDropdown) setOpenDropdown(null);
       }}
@@ -1280,15 +1421,14 @@ export default function App() {
         <div className="max-w-5xl w-full mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-6">
           {/* Brand Lockup (VDOWN) */}
           <a
-            href="#top"
+            href="/"
             onClick={(e) => {
               e.preventDefault();
-              setActiveModal(null);
+              closeFullPage(true);
               setSelectedPlatformMode('facebook');
               setVideoUrl('');
               setResolvedVideo(null);
               setResolveError(null);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             className="flex items-center gap-2 whitespace-nowrap shrink-0"
           >
@@ -1330,7 +1470,7 @@ export default function App() {
                         key={smp.id}
                         onClick={() => {
                           setOpenDropdown(null);
-                          setActiveModal(null);
+                          closeFullPage(true);
                           setSelectedPlatformMode(smp.platform);
                           setVideoUrl(smp.url);
                           handleResolveUrl(smp.url, smp.platform);
@@ -1510,20 +1650,19 @@ export default function App() {
             activeModal={activeModal}
             settings={settings}
             onClose={() => {
-              setActiveModal(null);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
+              closeFullPage(true);
             }}
             onSelectSampleUrl={(url) => {
-              setActiveModal(null);
+              closeFullPage(true);
               setVideoUrl(url);
               handleResolveUrl(url);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onTriggerDownload={handleTriggerDownload}
             onAdminAuthenticated={() => {
               setIsAdminAuthenticated(true);
               setActiveModal(null);
               setViewMode('admin');
+              pushAppHistory('admin', null, true);
             }}
           />
         </main>

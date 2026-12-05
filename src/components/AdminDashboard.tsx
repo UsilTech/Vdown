@@ -755,8 +755,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         </header>
 
-        {/* Scrollable Workspace Content */}
-        <main className="flex-1 p-6 overflow-y-auto max-w-6xl w-full mx-auto space-y-6">
+        {/* Workspace Content */}
+        <main className="flex-1 p-6 max-w-6xl w-full mx-auto space-y-6">
           {/* 1. OVERVIEW TAB */}
           {activeTab === 'overview' && stats && (
             <>

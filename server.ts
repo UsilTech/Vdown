@@ -4417,8 +4417,8 @@ async function startServer() {
       .replace(/\u2028/g, '\\u2028')
       .replace(/\u2029/g, '\\u2029');
     out = out.replace(
-      /<\/head>/i,
-      `<script>window.__VDOWN_BOOTSTRAP__=${safeBootstrapJson};</script>\n</head>`
+      /<\/body>/i,
+      `<script>window.__VDOWN_BOOTSTRAP__=${safeBootstrapJson};</script>\n</body>`
     );
 
     if (seoHome) {
