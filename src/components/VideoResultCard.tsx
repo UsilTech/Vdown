@@ -6,7 +6,6 @@ import {
   Film,
   Check,
   Loader2,
-  Volume2,
 } from 'lucide-react';
 import type { ResolvedVideo, VideoFormat } from '../types';
 import {
@@ -16,7 +15,6 @@ import {
 interface VideoResultCardProps {
   video: ResolvedVideo;
   elapsedMs?: number | null;
-  preloadedVideoBlobUrl?: string | null;
   onTriggerDownload: (
     video: ResolvedVideo,
     format: VideoFormat,
@@ -30,7 +28,6 @@ interface VideoResultCardProps {
 
 export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   video,
-  preloadedVideoBlobUrl,
   onTriggerDownload,
   downloadingFormatId,
   downloadProgress = 1,
@@ -41,14 +38,11 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const [isVideoLoading, setIsVideoLoading] = useState(false);
   const [thumbSrc, setThumbSrc] = useState<string>(video.thumbnail || '');
   const [imgError, setImgError] = useState(false);
-  const [localBlobStreamUrl, setLocalBlobStreamUrl] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wantAutoPlayRef = useRef<boolean>(false);
-  const fetchingStreamRef = useRef<Promise<string | null> | null>(null);
+  const retryCountRef = useRef<number>(0);
 
   const streamUrl = buildCleanStreamUrl(video);
-  const blobStreamUrl = preloadedVideoBlobUrl || localBlobStreamUrl;
-  const activeVideoSrc = blobStreamUrl || streamUrl;
 
   useEffect(() => {
     setThumbSrc(video.thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(video.id)}`);
@@ -56,76 +50,17 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
     setIsPlayingStream(false);
     setIsVideoLoading(false);
     wantAutoPlayRef.current = false;
-    setLocalBlobStreamUrl(null);
+    retryCountRef.current = 0;
   }, [video.id, video.thumbnail]);
-
-  useEffect(() => {
-    if (preloadedVideoBlobUrl) {
-      fetchingStreamRef.current = Promise.resolve(preloadedVideoBlobUrl);
-      return;
-    }
-
-    let cancelled = false;
-    let createdBlobUrl: string | null = null;
-
-    const prefetchPromise = (async (): Promise<string | null> => {
-      try {
-        const res = await fetch(streamUrl);
-        if (!res.ok) return null;
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        if (ct.includes('text/html')) return null;
-        const buf = await res.arrayBuffer();
-        if (buf.byteLength < 12000) return null;
-        const blob = new Blob([buf], { type: 'video/mp4' });
-        const url = URL.createObjectURL(blob);
-        createdBlobUrl = url;
-        if (!cancelled) {
-          setLocalBlobStreamUrl(url);
-        }
-        return url;
-      } catch {
-        return null;
-      }
-    })();
-
-    fetchingStreamRef.current = prefetchPromise;
-
-    return () => {
-      cancelled = true;
-      if (createdBlobUrl) {
-        try {
-          URL.revokeObjectURL(createdBlobUrl);
-        } catch {}
-      }
-    };
-  }, [video.id, streamUrl, preloadedVideoBlobUrl]);
 
   const videoFormats: VideoFormat[] = video.formats
     .filter((f) => f.type === 'video')
     .slice(0, 2)
-    .map((f, idx, arr) => {
-      let size = f.size;
-      if (idx === 1 && arr[0] && f.size === arr[0].size) {
-        const m = String(arr[0].size).match(/^([\d.]+)\s*(MB|KB|GB)$/i);
-        if (m) {
-          const val = parseFloat(m[1]);
-          const unit = m[2].toUpperCase();
-          if (!isNaN(val) && val > 0) {
-            const normalVal = Math.max(0.1, Number((val * 0.6).toFixed(1)));
-            size =
-              normalVal === val
-                ? `${(val * 0.6).toFixed(2)} ${unit}`
-                : `${normalVal.toFixed(1)} ${unit}`;
-          }
-        }
-      }
-      return {
-        ...f,
-        size,
-        quality: idx === 0 ? 'HD Quality' : 'Normal Quality',
-        label: idx === 0 ? 'Download Video in HD Quality' : 'Download Video in Normal Quality',
-      };
-    });
+    .map((f, idx) => ({
+      ...f,
+      quality: idx === 0 ? 'HD Quality' : 'Normal Quality',
+      label: idx === 0 ? 'Download Video in HD Quality' : 'Download Video in Normal Quality',
+    }));
   const audioFormats: VideoFormat[] = video.formats
     .filter((f) => f.type === 'audio')
     .slice(0, 1)
@@ -175,7 +110,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
     }
   };
 
-  const handleStartPreviewPlay = async () => {
+  const handleStartPreviewPlay = () => {
     wantAutoPlayRef.current = true;
     setIsPlayingStream(true);
     const el = videoRef.current;
@@ -184,22 +119,9 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
     el.muted = false;
     el.volume = 1.0;
 
-    if (!blobStreamUrl && fetchingStreamRef.current) {
-      setIsVideoLoading(true);
-      const readyUrl = await fetchingStreamRef.current;
-      if (readyUrl && videoRef.current) {
-        videoRef.current.src = readyUrl;
-        videoRef.current.load();
-        tryPlayVideoElement(videoRef.current);
-        return;
-      }
-    }
-
     if (el.error) {
-      const base = activeVideoSrc.split('&retry=')[0];
-      el.src = base.startsWith('blob:')
-        ? base
-        : `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
+      const base = streamUrl.split('&retry=')[0];
+      el.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
       el.load();
     } else if (el.readyState < 2) {
       setIsVideoLoading(true);
@@ -232,12 +154,12 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
         >
           <video
             ref={videoRef}
-            key={activeVideoSrc}
-            src={activeVideoSrc}
+            key={video.id}
+            src={streamUrl}
             poster={!imgError && thumbSrc ? thumbSrc : undefined}
             controls
             playsInline
-            preload="auto"
+            preload="metadata"
             onPlay={() => {
               setIsPlayingStream(true);
               setIsVideoLoading(false);
@@ -261,18 +183,15 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 tryPlayVideoElement(el);
               }
             }}
-            onError={async (e) => {
+            onError={(e) => {
               const el = e.currentTarget;
-              if (!el.src.startsWith('blob:') && fetchingStreamRef.current) {
-                const readyUrl = await fetchingStreamRef.current;
-                if (readyUrl && videoRef.current) {
-                  videoRef.current.src = readyUrl;
-                  videoRef.current.load();
-                  if (wantAutoPlayRef.current) {
-                    tryPlayVideoElement(videoRef.current);
-                  }
-                  return;
-                }
+              if (retryCountRef.current < 1 && wantAutoPlayRef.current) {
+                retryCountRef.current += 1;
+                const base = streamUrl.split('&retry=')[0];
+                el.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
+                el.load();
+                tryPlayVideoElement(el);
+                return;
               }
               setIsVideoLoading(false);
             }}
@@ -291,24 +210,6 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
             </div>
           )}
 
-          {isPlayingStream && (
-            <button
-              type="button"
-              onClick={() => {
-                wantAutoPlayRef.current = false;
-                setIsPlayingStream(false);
-                setIsVideoLoading(false);
-                if (videoRef.current) {
-                  videoRef.current.pause();
-                }
-              }}
-              className="absolute top-2 right-2 px-2.5 py-1 bg-black/75 hover:bg-black text-white text-xs font-medium rounded backdrop-blur-xs z-20 cursor-pointer transition-colors shadow"
-              title="Stop preview"
-            >
-              Close Preview
-            </button>
-          )}
-
           {!isPlayingStream && (
             <div
               onClick={handleStartPreviewPlay}
@@ -323,25 +224,18 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                   className="absolute inset-0 z-0 w-full h-full object-cover bg-black"
                 />
               )}
-              <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/80 via-black/20 to-black/40 pointer-events-none" />
+              <div className="absolute inset-0 z-10 bg-black/25 pointer-events-none" />
               <button
                 type="button"
+                aria-label="Play video"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleStartPreviewPlay();
                 }}
-                className="relative z-20 px-5 py-3 rounded-md bg-[#00a950] group-hover:bg-[#008f43] text-white text-sm sm:text-base font-bold flex items-center gap-2 transition-colors shadow-lg cursor-pointer"
+                className="relative z-20 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#00a950] group-hover:bg-[#008f43] text-white flex items-center justify-center transition-colors shadow-lg cursor-pointer"
               >
-                <Play className="w-5 h-5 fill-current shrink-0" />
-                <span>Play Preview</span>
+                <Play className="w-6 h-6 sm:w-7 sm:h-7 fill-current translate-x-0.5 shrink-0" />
               </button>
-              <div className="absolute bottom-2 left-2 z-20 px-2 py-0.5 bg-black/75 text-white text-[11px] font-medium rounded flex items-center gap-1">
-                <Volume2 className="w-3 h-3 text-[#00a950]" />
-                <span>H.264 + AAC Stereo</span>
-              </div>
-              <div className="absolute bottom-2 right-2 z-20 px-1.5 py-0.5 bg-black/80 text-white text-xs font-mono tabular-nums rounded">
-                {video.duration}
-              </div>
             </div>
           )}
         </div>

@@ -888,8 +888,6 @@ export default function App() {
   };
 
   const preloadedBlobsRef = useRef<Record<string, string>>({});
-  const inFlightPreloadsRef = useRef<Record<string, Promise<string | null>>>({});
-  const [preloadedVideoBlobUrl, setPreloadedVideoBlobUrl] = useState<string | null>(null);
 
   const clearPreloadedBlobs = () => {
     Object.values(preloadedBlobsRef.current).forEach((url: string) => {
@@ -898,53 +896,6 @@ export default function App() {
       } catch {}
     });
     preloadedBlobsRef.current = {};
-    inFlightPreloadsRef.current = {};
-    setPreloadedVideoBlobUrl(null);
-  };
-
-  const prefetchMediaBlobForFormat = (
-    video: ResolvedVideo,
-    format: VideoFormat,
-    isPrimaryPreview = false
-  ): Promise<string | null> => {
-    const cacheKey = `${video.id}_${format.id}`;
-    if (preloadedBlobsRef.current[cacheKey]) {
-      return Promise.resolve(preloadedBlobsRef.current[cacheKey]);
-    }
-    if (cacheKey in inFlightPreloadsRef.current) {
-      return inFlightPreloadsRef.current[cacheKey];
-    }
-
-    const filename = buildSafeDownloadFilename(video, format);
-    const downloadUrl = `${buildCleanDownloadUrl(video, format, filename)}&preload=1`;
-
-    const promise = (async (): Promise<string | null> => {
-      try {
-        const res = await fetch(downloadUrl);
-        if (!res.ok) return null;
-        const ct = (res.headers.get('content-type') || '').toLowerCase();
-        // Never cache an HTML redirect or cookie-check page
-        if (ct.includes('text/html')) return null;
-        const buf = await res.arrayBuffer();
-        // Ensure real media payload (>12KB) so 10.33KB cookie-check HTML is never saved
-        if (buf.byteLength < 12000) return null;
-        const mime = format.ext === 'mp3' ? 'audio/mpeg' : 'video/mp4';
-        const blob = new Blob([buf], { type: mime });
-        const blobUrl = URL.createObjectURL(blob);
-        preloadedBlobsRef.current[cacheKey] = blobUrl;
-        if (format.ext === 'mp4' && isPrimaryPreview) {
-          setPreloadedVideoBlobUrl(blobUrl);
-        }
-        return blobUrl;
-      } catch {
-        return null;
-      } finally {
-        delete inFlightPreloadsRef.current[cacheKey];
-      }
-    })();
-
-    inFlightPreloadsRef.current[cacheKey] = promise;
-    return promise;
   };
 
   const handleResolveUrl = async (
@@ -1012,17 +963,6 @@ export default function App() {
       setResolvedVideo(resolved);
       setElapsedMs(data.elapsedMs);
       loadBootstrapData();
-
-      // Immediately pre-load HD MP4, Normal MP4, and MP3 Blobs via proxied fetch in background
-      // so clicking Download triggers an instant local Blob save on the very first click!
-      const primaryVideoFmt = resolved.formats.find((f) => f.type === 'video');
-      resolved.formats.forEach((fmt) => {
-        void prefetchMediaBlobForFormat(
-          resolved,
-          fmt,
-          Boolean(primaryVideoFmt && fmt.id === primaryVideoFmt.id)
-        );
-      });
     } catch (err: any) {
       setResolveError(
         err.message || 'An unexpected error occurred while resolving the video.'
@@ -1084,6 +1024,7 @@ export default function App() {
     video: ResolvedVideo,
     format: VideoFormat
   ) => {
+    setResolveError(null);
     setDownloadingFormatId(format.id);
     setCompletedFormatId(null);
     setDownloadProgress(1);
@@ -1092,53 +1033,102 @@ export default function App() {
     const cacheKey = `${video.id}_${format.id}`;
     const cachedBlobUrl = preloadedBlobsRef.current[cacheKey];
 
-    // Case 1: Blob is already pre-loaded in memory -> trigger instant save on click!
+    // If user already downloaded this exact format in this session, trigger instant local save
     if (cachedBlobUrl) {
+      setDownloadProgress(100);
       triggerBrowserBlobSave(cachedBlobUrl, fallbackFilename);
-
-      let pct = 1;
-      const progressTimer = window.setInterval(() => {
-        pct += Math.floor(Math.random() * 7) + 8;
-        if (pct >= 100) {
-          window.clearInterval(progressTimer);
-          setDownloadProgress(100);
-          setDownloadingFormatId(null);
-          setCompletedFormatId(format.id);
-          loadBootstrapData();
-        } else {
-          setDownloadProgress(pct);
-        }
-      }, 30);
+      setDownloadingFormatId(null);
+      setCompletedFormatId(format.id);
+      loadBootstrapData();
       return;
     }
 
-    // Case 2: Fetch via proxied window.fetch (bypasses 10.33KB __cookie_check.html on first click and Safari ITP)
-    let currentPct = 1;
-    const progressTimer = window.setInterval(() => {
-      if (currentPct < 92) {
-        currentPct += currentPct < 45 ? 4 : 2;
-        setDownloadProgress(currentPct);
+    const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
+    let waitTimer: number | null = null;
+    let initialPct = 1;
+
+    // Gentle connection-wait ramp up to 8% only until response headers + first bytes arrive
+    waitTimer = window.setInterval(() => {
+      if (initialPct < 8) {
+        initialPct += 1;
+        setDownloadProgress(initialPct);
       }
-    }, 60);
+    }, 120);
 
     try {
-      const blobUrl = await prefetchMediaBlobForFormat(video, format);
-      window.clearInterval(progressTimer);
-
-      if (blobUrl) {
-        setDownloadProgress(100);
-        triggerBrowserBlobSave(blobUrl, fallbackFilename);
-        setDownloadingFormatId(null);
-        setCompletedFormatId(format.id);
-        loadBootstrapData();
-        return;
+      const res = await fetch(downloadUrl);
+      if (waitTimer !== null) {
+        window.clearInterval(waitTimer);
+        waitTimer = null;
       }
-    } catch {
-      window.clearInterval(progressTimer);
-    }
 
-    setDownloadingFormatId(null);
-    setDownloadProgress(0);
+      if (!res.ok) {
+        throw new Error(`Server returned HTTP ${res.status}`);
+      }
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('text/html')) {
+        throw new Error('Upstream returned HTML instead of media file.');
+      }
+
+      const contentLengthHeader = res.headers.get('content-length');
+      const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
+      const mime = format.ext === 'mp3' ? 'audio/mpeg' : 'video/mp4';
+
+      const chunks: Uint8Array[] = [];
+      let loadedBytes = 0;
+      let lastDisplayedPct = initialPct;
+
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            chunks.push(value);
+            loadedBytes += value.byteLength;
+            const nextPct =
+              totalBytes > 0
+                ? Math.max(1, Math.min(99, Math.floor((loadedBytes / totalBytes) * 100)))
+                : Math.min(98, Math.max(lastDisplayedPct, Math.floor((1 - Math.exp(-loadedBytes / 4000000)) * 98)));
+            if (nextPct > lastDisplayedPct) {
+              lastDisplayedPct = nextPct;
+              setDownloadProgress(nextPct);
+            }
+          }
+        }
+      } else {
+        const buf = await res.arrayBuffer();
+        loadedBytes = buf.byteLength;
+        chunks.push(new Uint8Array(buf));
+      }
+
+      const minExpectedBytes = format.ext === 'mp3' ? 4096 : 12000;
+      if (loadedBytes < minExpectedBytes) {
+        throw new Error('Downloaded media payload is empty or invalid.');
+      }
+
+      const blob = new Blob(chunks as BlobPart[], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      preloadedBlobsRef.current[cacheKey] = blobUrl;
+
+      setDownloadProgress(100);
+      triggerBrowserBlobSave(blobUrl, fallbackFilename);
+      setDownloadingFormatId(null);
+      setCompletedFormatId(format.id);
+      loadBootstrapData();
+      return;
+    } catch (err: any) {
+      if (waitTimer !== null) {
+        window.clearInterval(waitTimer);
+      }
+      setResolveError(
+        err?.message
+          ? `Download failed: ${err.message} Please try resolving the link again.`
+          : 'Download failed. Please try resolving the link again.'
+      );
+      setDownloadingFormatId(null);
+      setDownloadProgress(0);
+    }
   };
 
   const toggleFaq = (id: string) => {
@@ -1673,7 +1663,6 @@ export default function App() {
                 <VideoResultCard
                   video={resolvedVideo}
                   elapsedMs={elapsedMs}
-                  preloadedVideoBlobUrl={preloadedVideoBlobUrl}
                   onTriggerDownload={handleTriggerDownload}
                   downloadingFormatId={downloadingFormatId}
                   downloadProgress={downloadProgress}

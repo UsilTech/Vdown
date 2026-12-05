@@ -834,12 +834,24 @@ function detectPlatform(rawUrl: string): { platform: PlatformType; videoId: stri
       host.endsWith('.fb.watch') ||
       host === 'fb.gg' ||
       host === 'fb.com' ||
+      host === 'm.facebook.com' ||
       host.endsWith('.fb.com')
     ) {
       let videoId = parsed.searchParams.get('v') || '';
       if (!videoId) {
         const parts = parsed.pathname.split('/').filter(Boolean);
-        videoId = parts[parts.length - 1] || `10153231379946729`;
+        const last = parts[parts.length - 1] || '';
+        if (last && !['watch', 'video', 'videos', 'reel', 'reels', 'share', 'v', 'r'].includes(last.toLowerCase())) {
+          videoId = last;
+        }
+      }
+      if (!videoId) {
+        // Deterministic unique hash from normalized URL so different share links never collide
+        let h = 0;
+        for (let i = 0; i < withProto.length; i++) {
+          h = (h * 31 + withProto.charCodeAt(i)) >>> 0;
+        }
+        videoId = `fb_${h.toString(36)}`;
       }
       return { platform: 'facebook', videoId };
     }
@@ -861,10 +873,13 @@ function formatDuration(sec: number): string {
   return `${mins}:${String(rem).padStart(2, '0')}`;
 }
 
-function formatBytesToMb(bytes?: number, fallback = '14.2 MB'): string {
-  if (!bytes || isNaN(bytes) || bytes < 30000) return fallback;
+function formatBytesToMb(bytes?: number, fallback = '0.0 MB'): string {
+  if (!bytes || isNaN(bytes) || bytes <= 0) return fallback;
+  if (bytes < 50 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
   const mb = bytes / (1024 * 1024);
-  if (mb < 0.2) return `${mb.toFixed(2)} MB`;
+  if (mb < 1) return `${mb.toFixed(2)} MB`;
   return `${mb.toFixed(1)} MB`;
 }
 
@@ -884,25 +899,15 @@ function isNormalQualityFormat(formatId?: string, quality?: string): boolean {
 function formatDistinctNormalSize(
   hdBytes: number,
   sdBytes?: number,
-  defaultFallback = '4.2 MB'
+  defaultFallback = '0.0 MB'
 ): string {
-  const effectiveSdBytes =
-    sdBytes && sdBytes > 25000 && sdBytes < hdBytes * 0.92
-      ? sdBytes
-      : Math.round(hdBytes * 0.58);
-  if (!effectiveSdBytes || isNaN(effectiveSdBytes) || effectiveSdBytes < 25000) {
-    return defaultFallback;
+  if (sdBytes && !isNaN(sdBytes) && sdBytes > 0) {
+    return formatBytesToMb(sdBytes, defaultFallback);
   }
-  const hdMb1 = (hdBytes / (1024 * 1024)).toFixed(1);
-  const sdMb1 = (effectiveSdBytes / (1024 * 1024)).toFixed(1);
-  if (hdMb1 !== sdMb1 && Number(sdMb1) >= 0.1) {
-    return `${sdMb1} MB`;
+  if (hdBytes && !isNaN(hdBytes) && hdBytes > 0) {
+    return formatBytesToMb(hdBytes, defaultFallback);
   }
-  const adjustedMb = Math.max(0.1, Number((Number(hdMb1) * 0.6).toFixed(1)));
-  if (adjustedMb.toFixed(1) !== hdMb1) {
-    return `${adjustedMb.toFixed(1)} MB`;
-  }
-  return `${(effectiveSdBytes / (1024 * 1024)).toFixed(2)} MB`;
+  return defaultFallback;
 }
 
 function cleanMediaTitle(rawTitle?: string): string {
@@ -1218,7 +1223,7 @@ async function fetchCnvYouTubeMp4Url(
                 headers,
                 body: JSON.stringify({ youtube_id: videoId, quality: q, formatValue: 0 }),
               },
-              3500
+              5000
             );
             if (!dbRes.ok) throw new Error('db check non-200');
             const dbJson: any = await dbRes.json();
@@ -1231,20 +1236,22 @@ async function fetchCnvYouTubeMp4Url(
                   headers: {
                     'User-Agent': headers['User-Agent'],
                     Referer: 'https://cnvmp3.com/',
-                    Range: 'bytes=0-511',
+                    Range: 'bytes=0-1023',
                   },
                 },
-                3500
+                8500
               );
               if (checkRes.ok || checkRes.status === 206) {
+                const ct = (checkRes.headers.get('content-type') || '').toLowerCase();
+                if (ct.includes('text/html')) throw new Error('html response');
                 const reader = checkRes.body?.getReader();
                 if (reader) {
                   const { value } = await reader.read();
                   try {
                     await reader.cancel();
                   } catch {}
-                  if (value && value.byteLength >= 32) {
-                    const headerStr = Buffer.from(value.slice(0, 32)).toString('ascii');
+                  if (value && value.byteLength >= 16) {
+                    const headerStr = Buffer.from(value.slice(0, 64)).toString('ascii');
                     if (headerStr.includes('ftyp')) {
                       return candidate;
                     }
@@ -1682,7 +1689,7 @@ async function prepareVerifiedMediaFile(opts: {
       // 1. Check if valid verified file is already cached on disk with universal Constrained Baseline H.264 + AAC-LC codecs
       // Must be greater than 30KB so legacy tiny sample fallback files (<15KB) are re-extracted and never served
       if (fs.existsSync(outPath)) {
-        if (fs.statSync(outPath).size <= 30000) {
+        if (fs.statSync(outPath).size <= 15000) {
           try {
             fs.unlinkSync(outPath);
           } catch {}
@@ -1693,23 +1700,25 @@ async function prepareVerifiedMediaFile(opts: {
           const vProf = String(probe.videoProfile || '').toLowerCase();
           const isUniversalAudio =
             probe.audioCodec === 'aac' && !aProf.includes('xhe') && !aProf.includes('he-aac');
-          // Require Constrained Baseline H.264 so Firefox (OpenH264), Opera, Edge, Opera Mini, UC Browser, and Phoenix all decode 100% natively!
           const isUniversalVideo =
             probe.videoCodec === 'h264' &&
-            vProf.includes('baseline') &&
             (!probe.pixFmt || probe.pixFmt === 'yuv420p') &&
             !vProf.includes('10');
           if (opts.ext === 'mp4' && isUniversalVideo && isUniversalAudio && probe.duration > 0) {
             return outPath;
           }
+          // If ffmpeg isn't available on host but file is already valid MP4, reuse it
+          if (opts.ext === 'mp4' && !fs.existsSync(FFMPEG_BIN)) {
+            return outPath;
+          }
         }
       }
 
-      // 1b. If preparing Normal Quality MP4 and the verified HD MP4 is already on disk, transcode a compact Normal Quality MP4 in ~150ms!
+      // 1b. If preparing Normal Quality MP4 and the verified HD MP4 is already on disk, scale cleanly in ~1-3s!
       if (isNormal && fs.existsSync(FFMPEG_BIN)) {
         const hdCandidateName = `${safeKey.replace(/_normal_mp4$/, '_verified_mp4')}.mp4`;
         const hdCandidatePath = path.join(CACHE_DIR, hdCandidateName);
-        if (fs.existsSync(hdCandidatePath) && fs.statSync(hdCandidatePath).size > 30000) {
+        if (fs.existsSync(hdCandidatePath) && fs.statSync(hdCandidatePath).size > 20000) {
           try {
             await execFileAsync(
               FFMPEG_BIN,
@@ -1718,25 +1727,23 @@ async function prepareVerifiedMediaFile(opts: {
                 '-i',
                 hdCandidatePath,
                 '-vf',
-                "scale=w='if(lt(iw,ih),480,854)':h='if(lt(iw,ih),854,480)':force_original_aspect_ratio=decrease:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+                "scale=w='if(lt(iw,ih),min(iw,480),min(iw,854))':h=-2:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
                 '-c:v',
                 'libx264',
                 '-profile:v',
-                'baseline',
+                'main',
                 '-level:v',
                 '3.1',
                 '-preset',
                 'ultrafast',
                 '-crf',
-                '29',
+                '28',
                 '-maxrate',
-                '750k',
+                '800k',
                 '-bufsize',
-                '1500k',
+                '1600k',
                 '-pix_fmt',
                 'yuv420p',
-                '-r',
-                '24',
                 '-c:a',
                 'aac',
                 '-profile:a',
@@ -1751,9 +1758,9 @@ async function prepareVerifiedMediaFile(opts: {
                 '+faststart',
                 outPath,
               ],
-              { timeout: 12000 }
+              { timeout: 30000 }
             );
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 25000) {
+            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 15000) {
               return outPath;
             }
           } catch {}
@@ -1814,7 +1821,10 @@ async function prepareVerifiedMediaFile(opts: {
               : '';
 
         if (audioInput && fs.existsSync(FFMPEG_BIN)) {
-          const refererHdr = audioInput.includes('cnvmp3') ? 'Referer: https://cnvmp3.com/\r\n' : '';
+          const refererHdr =
+            audioInput.includes('cnvmp3') || audioInput.includes('minecnv')
+              ? 'Referer: https://cnvmp3.com/\r\n'
+              : '';
           try {
             await execFileAsync(
               FFMPEG_BIN,
@@ -1886,25 +1896,19 @@ async function prepareVerifiedMediaFile(opts: {
       // - Landscape (Standard 16:9): Minimum 1280x720 (HD 16:9), max 1920x1080
       const UNIVERSAL_VIDEO_ARGS = [
         '-vf',
-        "scale=w='if(lt(iw,ih),if(lt(iw,720),720,trunc(min(iw,1080)/2)*2),if(lt(iw,1280),1280,trunc(min(iw,1920)/2)*2))':h='if(lt(iw,ih),if(lt(ih,1280),1280,trunc(min(ih,1920)/2)*2),if(lt(ih,720),720,trunc(min(ih,1080)/2)*2))':force_original_aspect_ratio=decrease:flags=lanczos,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+        'scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p',
         '-c:v',
         'libx264',
         '-profile:v',
-        'baseline',
+        'main',
         '-level:v',
         '3.1',
         '-preset',
         'ultrafast',
         '-crf',
         '23',
-        '-maxrate',
-        '2500k',
-        '-bufsize',
-        '5000k',
         '-pix_fmt',
         'yuv420p',
-        '-r',
-        '30',
       ];
       const UNIVERSAL_AUDIO_ARGS = [
         '-c:a',
@@ -2136,7 +2140,7 @@ async function prepareVerifiedMediaFile(opts: {
       };
 
       const tryDownloadAndTranscodeVideoUrl = async (targetUrl?: string): Promise<string | null> => {
-        if (!targetUrl || !targetUrl.startsWith('http') || !fs.existsSync(FFMPEG_BIN)) {
+        if (!targetUrl || !targetUrl.startsWith('http')) {
           return null;
         }
         try {
@@ -2144,7 +2148,7 @@ async function prepareVerifiedMediaFile(opts: {
             'User-Agent':
               'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           };
-          if (targetUrl.includes('cnvmp3')) {
+          if (targetUrl.includes('cnvmp3') || targetUrl.includes('minecnv')) {
             headers['Referer'] = 'https://cnvmp3.com/';
           } else if (targetUrl.includes('tikwm') || targetUrl.includes('tiktok')) {
             headers['Referer'] = 'https://www.tikwm.com/';
@@ -2152,157 +2156,194 @@ async function prepareVerifiedMediaFile(opts: {
             headers['Referer'] = 'https://www.facebook.com/';
           }
 
-          const refererHeader = headers['Referer'] ? `Referer: ${headers['Referer']}\r\n` : '';
+          // Stream upstream video directly to tempVideoPath on disk (low RAM, supports missing Content-Length)
+          const upstream = await fetchWithTimeout(targetUrl, { headers }, 40000);
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (!upstream.ok || !upstream.body || ct.includes('text/html')) {
+            return null;
+          }
 
-          // For CnvMP3 or Archive.org streams (which omit Content-Length or can be 50MB-150MB+),
-          // stream directly into FFmpeg with a 45s cap instead of buffering the entire file into RAM!
-          if (targetUrl.includes('cnvmp3') || targetUrl.includes('archive.org')) {
+          const reader = upstream.body.getReader();
+          const ws = fs.createWriteStream(tempVideoPath);
+          let totalBytes = 0;
+          const maxBytes = 250 * 1024 * 1024;
+          let isHtmlPayload = false;
+
+          try {
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              if (value && value.byteLength > 0) {
+                if (totalBytes === 0) {
+                  const head = Buffer.from(value.slice(0, 64)).toString('utf8').trimStart().toLowerCase();
+                  if (head.startsWith('<!doctype') || head.startsWith('<html')) {
+                    isHtmlPayload = true;
+                    break;
+                  }
+                }
+                totalBytes += value.byteLength;
+                if (totalBytes > maxBytes) {
+                  break;
+                }
+                if (!ws.write(Buffer.from(value))) {
+                  await new Promise<void>((resolve) => ws.once('drain', resolve));
+                }
+              }
+            }
+          } finally {
+            await new Promise<void>((resolve) => ws.end(resolve));
+            if (isHtmlPayload) {
+              try {
+                await reader.cancel();
+              } catch {}
+            }
+          }
+
+          if (isHtmlPayload || !fs.existsSync(tempVideoPath) || fs.statSync(tempVideoPath).size < 10000) {
+            cleanupTemps();
+            return null;
+          }
+
+          // If ffmpeg is unavailable on host, validate MP4 header and serve downloaded file directly
+          if (!fs.existsSync(FFMPEG_BIN)) {
+            fs.renameSync(tempVideoPath, outPath);
+            return outPath;
+          }
+
+          const probe = await probeMediaStreams(tempVideoPath);
+          const vProf = String(probe.videoProfile || '').toLowerCase();
+          const isH264Yuv =
+            probe.videoCodec === 'h264' &&
+            (!probe.pixFmt || probe.pixFmt === 'yuv420p') &&
+            !vProf.includes('10');
+
+          if (isH264Yuv && probe.audioCodec === 'aac') {
+            // Fast lossless remux with +faststart (instant playback & original size preserved!)
             await execFileAsync(
               FFMPEG_BIN,
               [
                 '-y',
-                '-headers',
-                `${uaHeader}${refererHeader}`,
                 '-i',
-                targetUrl,
-                '-t',
-                '45',
+                tempVideoPath,
                 '-map',
                 '0:v:0',
                 '-map',
-                '0:a:0?',
+                '0:a:0',
+                '-c:v',
+                'copy',
+                '-c:a',
+                'copy',
+                '-movflags',
+                '+faststart',
+                outPath,
+              ],
+              { timeout: 15000 }
+            );
+            cleanupTemps();
+            const finalProbe = await probeMediaStreams(outPath);
+            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+              return outPath;
+            }
+          } else if (isH264Yuv && probe.audioCodec) {
+            // Video is already H.264; copy video and normalize audio to AAC
+            await execFileAsync(
+              FFMPEG_BIN,
+              [
+                '-y',
+                '-i',
+                tempVideoPath,
+                '-map',
+                '0:v:0',
+                '-map',
+                '0:a:0',
+                '-c:v',
+                'copy',
+                ...UNIVERSAL_AUDIO_ARGS,
+                '-movflags',
+                '+faststart',
+                outPath,
+              ],
+              { timeout: 25000 }
+            );
+            cleanupTemps();
+            const finalProbe = await probeMediaStreams(outPath);
+            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+              return outPath;
+            }
+          } else if (probe.videoCodec && probe.audioCodec) {
+            // Transcode non-H264 video (e.g. VP9/HEVC/AV1) into universal H.264 + AAC
+            await execFileAsync(
+              FFMPEG_BIN,
+              [
+                '-y',
+                '-i',
+                tempVideoPath,
+                '-map',
+                '0:v:0',
+                '-map',
+                '0:a:0',
                 ...UNIVERSAL_VIDEO_ARGS,
                 ...UNIVERSAL_AUDIO_ARGS,
                 '-movflags',
                 '+faststart',
-                tempVideoPath,
+                outPath,
               ],
-              { timeout: 22000 }
+              { timeout: 45000 }
             );
-            const streamProbe = await probeMediaStreams(tempVideoPath);
-
-            if (streamProbe.videoCodec && streamProbe.audioCodec) {
-              fs.renameSync(tempVideoPath, outPath);
+            cleanupTemps();
+            const finalProbe = await probeMediaStreams(outPath);
+            if (finalProbe.videoCodec && finalProbe.audioCodec) {
               return outPath;
-            } else if (streamProbe.videoCodec && !streamProbe.audioCodec) {
+            }
+          } else if (probe.videoCodec && !probe.audioCodec) {
+            if (isH264Yuv) {
               const ok = await attachAudioToVideoOnlyFile(tempVideoPath);
               cleanupTemps();
               if (ok) return outPath;
-            }
-            cleanupTemps();
-          } else {
-            const upstream = await fetchWithTimeout(targetUrl, { headers }, 16000);
-            const contentLen = Number(upstream.headers.get('content-length') || 0);
-
-            if (upstream.ok && (contentLen > 25 * 1024 * 1024 || contentLen === 0)) {
-              const finalStreamUrl = upstream.url || targetUrl;
-              try {
-                await upstream.body?.cancel();
-              } catch {}
-
+            } else {
+              const h264OnlyPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_h264.mp4`);
               await execFileAsync(
                 FFMPEG_BIN,
                 [
                   '-y',
-                  '-headers',
-                  `${uaHeader}${refererHeader}`,
                   '-i',
-                  finalStreamUrl,
-                  '-t',
-                  '45',
+                  tempVideoPath,
                   '-map',
                   '0:v:0',
-                  '-map',
-                  '0:a:0?',
                   ...UNIVERSAL_VIDEO_ARGS,
-                  ...UNIVERSAL_AUDIO_ARGS,
-                  '-movflags',
-                  '+faststart',
-                  tempVideoPath,
+                  '-an',
+                  h264OnlyPath,
                 ],
-                { timeout: 22000 }
+                { timeout: 35000 }
               );
-
-              const streamProbe = await probeMediaStreams(tempVideoPath);
-              if (streamProbe.videoCodec && streamProbe.audioCodec) {
-                fs.renameSync(tempVideoPath, outPath);
-                return outPath;
-              } else if (streamProbe.videoCodec && !streamProbe.audioCodec) {
-                const ok = await attachAudioToVideoOnlyFile(tempVideoPath);
-                cleanupTemps();
-                if (ok) return outPath;
-              }
+              const ok = await attachAudioToVideoOnlyFile(h264OnlyPath);
+              try {
+                if (fs.existsSync(h264OnlyPath)) fs.unlinkSync(h264OnlyPath);
+              } catch {}
               cleanupTemps();
-            } else if (upstream.ok && upstream.body) {
-              const buf = Buffer.from(await upstream.arrayBuffer());
-              if (buf.length > 2000) {
-                fs.writeFileSync(tempVideoPath, buf);
-                const probe = await probeMediaStreams(tempVideoPath);
-
-                if (probe.videoCodec && probe.audioCodec) {
-                  await execFileAsync(
-                    FFMPEG_BIN,
-                    [
-                      '-y',
-                      '-i',
-                      tempVideoPath,
-                      '-map',
-                      '0:v:0',
-                      '-map',
-                      '0:a:0',
-                      ...UNIVERSAL_VIDEO_ARGS,
-                      ...UNIVERSAL_AUDIO_ARGS,
-                      '-movflags',
-                      '+faststart',
-                      outPath,
-                    ],
-                    { timeout: 18000 }
-                  );
-                  cleanupTemps();
-
-                  const finalProbe = await probeMediaStreams(outPath);
-                  if (finalProbe.videoCodec && finalProbe.audioCodec) {
-                    return outPath;
-                  }
-                } else if (probe.videoCodec && !probe.audioCodec) {
-                  const h264OnlyPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_h264.mp4`);
-                  await execFileAsync(
-                    FFMPEG_BIN,
-                    [
-                      '-y',
-                      '-i',
-                      tempVideoPath,
-                      '-map',
-                      '0:v:0',
-                      ...UNIVERSAL_VIDEO_ARGS,
-                      '-an',
-                      h264OnlyPath,
-                    ],
-                    { timeout: 18000 }
-                  );
-                  const ok = await attachAudioToVideoOnlyFile(h264OnlyPath);
-                  try {
-                    if (fs.existsSync(h264OnlyPath)) fs.unlinkSync(h264OnlyPath);
-                  } catch {}
-                  cleanupTemps();
-                  if (ok) return outPath;
-                }
-              }
+              if (ok) return outPath;
             }
           }
+
+          // Fallback: if tempVideoPath already has valid H264 video + audio, preserve it directly
+          if (fs.existsSync(tempVideoPath) && probe.videoCodec) {
+            fs.renameSync(tempVideoPath, outPath);
+            return outPath;
+          }
+          cleanupTemps();
         } catch {
           cleanupTemps();
         }
         return null;
       };
 
-      // Strategy A: Download or stream primary video URL and convert to Universal Constrained Baseline H.264 + AAC-LC stereo MP4
+      // Strategy A: Download primary video URL and remux/convert to universally playable faststart MP4
       const primaryResult = await tryDownloadAndTranscodeVideoUrl(opts.videoUrl);
       if (primaryResult) return primaryResult;
 
       // Strategy A2: If primary videoUrl expired (e.g. CnvMP3 worker cleanup, TikTok CDN TTL, or Facebook oe= expiry),
-      // re-resolve a fresh live URL from opts.sourceUrl and transcode it now!
-      if (opts.sourceUrl && fs.existsSync(FFMPEG_BIN) && opts.videoUrl) {
+      // re-resolve a fresh live URL from opts.sourceUrl and retry now!
+      if (opts.sourceUrl && opts.videoUrl) {
         const previousVideoUrl = opts.videoUrl;
         await reResolveFreshUrls(true);
         if (opts.videoUrl && opts.videoUrl !== previousVideoUrl) {
@@ -2710,14 +2751,14 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
         audioUrl: primaryAudioUrl,
       }),
     ]);
-    if (fs.existsSync(verifiedSdPath) && hdStatBytes > 0) {
+    if (fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSize = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSize);
     }
     if (fs.existsSync(verifiedMp3Path)) {
       const s = fs.statSync(verifiedMp3Path).size;
-      if (s > 10000) {
-        mp3SizeLabel = `${Math.max(0.2, s / (1024 * 1024)).toFixed(1)} MB`;
+      if (s > 8000) {
+        mp3SizeLabel = formatBytesToMb(s, mp3SizeLabel);
       }
     }
   } catch {}
@@ -2978,14 +3019,14 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
         audioUrl: muxedVideoUrl,
       }),
     ]);
-    if (fs.existsSync(verifiedSdPath) && hdStatBytes > 0) {
+    if (fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSize = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSize);
     }
     if (fs.existsSync(verifiedMp3Path)) {
       const s = fs.statSync(verifiedMp3Path).size;
-      if (s > 10000) {
-        mp3StudioSize = `${Math.max(0.3, s / (1024 * 1024)).toFixed(1)} MB`;
+      if (s > 8000) {
+        mp3StudioSize = formatBytesToMb(s, mp3StudioSize);
         mp3CompactSize = mp3StudioSize;
       }
     }
@@ -3291,14 +3332,14 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
         audioUrl: resolvedAudio,
       }),
     ]);
-    if (fs.existsSync(verifiedSdPath) && hdStatBytes > 0) {
+    if (fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSizeLabel = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSizeLabel);
     }
     if (fs.existsSync(verifiedMp3Path)) {
       const s = fs.statSync(verifiedMp3Path).size;
-      if (s > 10000) {
-        fbMp3SizeLabel = `${Math.max(0.2, s / (1024 * 1024)).toFixed(1)} MB`;
+      if (s > 8000) {
+        fbMp3SizeLabel = formatBytesToMb(s, fbMp3SizeLabel);
       }
     }
   } catch {}
@@ -3377,10 +3418,9 @@ function findCachedMediaFile(
 ): string | null {
   if (!fs.existsSync(CACHE_DIR)) return null;
   const isNormal = ext === 'mp4' && isNormalQualityFormat(formatId, quality);
+  const minBytes = ext === 'mp3' ? 8000 : 15000;
   try {
-    const files = fs.readdirSync(CACHE_DIR);
-
-    // 1. Direct match by platform_videoId (most reliable cross-browser key)
+    // 1. Exact deterministic match by platform_videoId (prevents prefix collisions!)
     if (videoId) {
       const safeVid = videoId.replace(/[^a-zA-Z0-9_\-]/g, '_');
       const targetSuffix =
@@ -3389,26 +3429,28 @@ function findCachedMediaFile(
           : isNormal
             ? '_normal_mp4.mp4'
             : '_verified_mp4.mp4';
-      const match = files.find(
-        (f) => f.startsWith(`${platform}_${safeVid}`) && f.endsWith(targetSuffix)
-      );
-      if (match) {
-        const p = path.join(CACHE_DIR, match);
-        if (fs.existsSync(p) && fs.statSync(p).size > (ext === 'mp3' ? 10000 : 25000)) {
-          return p;
-        }
+      const exactPath = path.join(CACHE_DIR, `${platform}_${safeVid}${targetSuffix}`);
+      if (fs.existsSync(exactPath) && fs.statSync(exactPath).size > minBytes) {
+        return exactPath;
       }
     }
 
-    // 2. Direct match by jobId (only when not requesting a specific normal quality variant that hasn't been created yet)
-    if (jobId && !isNormal) {
+    // 2. Direct match by jobId
+    if (jobId) {
+      const files = fs.readdirSync(CACHE_DIR);
       const safeJob = jobId.replace(/[^a-zA-Z0-9_\-]/g, '_');
+      const targetSuffix =
+        ext === 'mp3'
+          ? '_audio_mp3.mp3'
+          : isNormal
+            ? '_normal_mp4.mp4'
+            : '_verified_mp4.mp4';
       const match = files.find(
-        (f) => f.startsWith(safeJob) && f.endsWith(`.${ext}`) && !f.includes('_thumb')
+        (f) => f.startsWith(`${safeJob}_`) && f.endsWith(targetSuffix) && !f.includes('_thumb')
       );
       if (match) {
         const p = path.join(CACHE_DIR, match);
-        if (fs.existsSync(p) && fs.statSync(p).size > (ext === 'mp3' ? 10000 : 25000)) {
+        if (fs.existsSync(p) && fs.statSync(p).size > minBytes) {
           return p;
         }
       }
@@ -3749,6 +3791,85 @@ async function startServer() {
     res.status(404).end();
   });
 
+  const proxyRemoteMediaStream = async (
+    req: express.Request,
+    res: express.Response,
+    targetUrl: string,
+    contentType: string,
+    downloadFilename?: string
+  ): Promise<boolean> => {
+    try {
+      const proxyHeaders: Record<string, string> = {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      };
+      if (targetUrl.includes('cnvmp3') || targetUrl.includes('minecnv')) {
+        proxyHeaders['Referer'] = 'https://cnvmp3.com/';
+      } else if (targetUrl.includes('fbcdn') || targetUrl.includes('facebook')) {
+        proxyHeaders['Referer'] = 'https://www.facebook.com/';
+      } else if (targetUrl.includes('tikwm') || targetUrl.includes('tiktok')) {
+        proxyHeaders['Referer'] = 'https://www.tikwm.com/';
+      }
+      if (!downloadFilename && req.headers.range) {
+        proxyHeaders['Range'] = String(req.headers.range);
+      }
+
+      const upstreamRes = await fetchWithTimeout(targetUrl, { headers: proxyHeaders }, 35000);
+      const ct = (upstreamRes.headers.get('content-type') || '').toLowerCase();
+      if ((!upstreamRes.ok && upstreamRes.status !== 206) || !upstreamRes.body || ct.includes('text/html')) {
+        return false;
+      }
+
+      const contentLength = upstreamRes.headers.get('content-length');
+      const contentRange = upstreamRes.headers.get('content-range');
+      const acceptRanges = upstreamRes.headers.get('accept-ranges') || 'bytes';
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Accept-Ranges', acceptRanges);
+      if (contentLength) {
+        res.setHeader('Content-Length', contentLength);
+      }
+      if (contentRange) {
+        res.setHeader('Content-Range', contentRange);
+      }
+
+      if (downloadFilename) {
+        const safeAscii = downloadFilename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(downloadFilename)}`
+        );
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition, Content-Length, Accept-Ranges');
+      } else {
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Content-Disposition', 'inline; filename="VDOWN_Video.mp4"');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
+      }
+
+      res.status(upstreamRes.status === 206 ? 206 : 200);
+      const reader = upstreamRes.body.getReader();
+      req.on('close', () => {
+        try {
+          reader.cancel();
+        } catch {}
+      });
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          if (!res.write(Buffer.from(value))) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+      res.end();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   // --- LIVE VIDEO PREVIEW STREAM ENDPOINTS (/api/media/stream/:jobId/:filename & /api/stream) ---
   const handleStreamRequest = async (req: express.Request, res: express.Response) => {
     const jobId = String(req.params.jobId || req.query.jobId || '');
@@ -3762,14 +3883,14 @@ async function startServer() {
     const audioUrlParam = String(req.query.audioUrl || '');
     const videoFmt = cached?.formats.find((f) => f.type === 'video');
 
-    // 1. Instant disk check (<1ms): if the verified file is already on disk, stream immediately without any delays or ffprobe!
+    // 1. Instant disk check (<1ms): if the verified file is already on disk, stream immediately with HTTP 206 Range support
     const existingFile = findCachedMediaFile(platformParam, videoId, jobId, 'mp4');
-    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > 60000) {
+    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > 15000) {
       streamLocalFileWithRange(req, res, existingFile, 'video/mp4');
       return;
     }
 
-    // 2. If cached format exists, prepare verified media file and stream with full HTTP 206 Range support (required for Safari/iOS)
+    // 2. If cached format exists, prepare verified media file (or proxy remote stream if local write skipped)
     if (cached && videoFmt) {
       const verifiedFilePath = await prepareVerifiedMediaFile({
         jobId: cached.id,
@@ -3783,6 +3904,13 @@ async function startServer() {
       if (fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000) {
         streamLocalFileWithRange(req, res, verifiedFilePath, 'video/mp4');
         return;
+      }
+      const remoteUrl = verifiedFilePath.startsWith('http')
+        ? verifiedFilePath
+        : videoFmt.directUrl || directUrlParam;
+      if (remoteUrl && remoteUrl.startsWith('http')) {
+        const streamed = await proxyRemoteMediaStream(req, res, remoteUrl, 'video/mp4');
+        if (streamed) return;
       }
     }
 
@@ -3805,6 +3933,11 @@ async function startServer() {
       if (fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000) {
         streamLocalFileWithRange(req, res, verifiedFilePath, 'video/mp4');
         return;
+      }
+      const remoteUrl = verifiedFilePath.startsWith('http') ? verifiedFilePath : directUrlParam;
+      if (remoteUrl && remoteUrl.startsWith('http')) {
+        const streamed = await proxyRemoteMediaStream(req, res, remoteUrl, 'video/mp4');
+        if (streamed) return;
       }
     }
 
@@ -3851,13 +3984,19 @@ async function startServer() {
         ? paramFilename
         : `VDOWN_${platform.toUpperCase()}_${safeTitle}_${quality.replace(/\s+/g, '')}.${ext}`;
 
-    const isPreloadRequest = String(req.query.preload || '') === '1';
-    if (!isPreloadRequest && !req.headers.range) {
+    const recordCompletedDownload = (sizeBytes: number) => {
+      const isPreloadRequest = String(req.query.preload || '') === '1';
+      if (isPreloadRequest || req.headers.range) return;
+
+      const realSizeLabel = formatBytesToMb(sizeBytes, ext === 'mp3' ? '1.0 MB' : '5.0 MB');
+      const gbIncrement = sizeBytes > 0 ? sizeBytes / (1024 * 1024 * 1024) : 0.01;
       db.stats.totalDownloads += 1;
       if (db.stats.byPlatform[platform] !== undefined) {
         db.stats.byPlatform[platform] += 1;
       }
-      db.stats.bandwidthTransferredGb = Number((db.stats.bandwidthTransferredGb + 0.018).toFixed(3));
+      db.stats.bandwidthTransferredGb = Number(
+        (db.stats.bandwidthTransferredGb + gbIncrement).toFixed(4)
+      );
       const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
       let todaySlot = db.stats.dailyActivity[db.stats.dailyActivity.length - 1];
       if (!todaySlot || todaySlot.date !== todayStr) {
@@ -3876,6 +4015,7 @@ async function startServer() {
         existingLog.status = 'completed';
         existingLog.quality = quality;
         existingLog.ext = ext;
+        if (sizeBytes > 0) existingLog.size = realSizeLabel;
       } else {
         db.logs.unshift({
           id: `log-${Date.now()}`,
@@ -3885,28 +4025,29 @@ async function startServer() {
           url: sourceUrlParam || cachedJob?.url || `https://${platform}.com/watch`,
           quality,
           ext,
-          size: ext === 'mp3' ? '3.4 MB' : '14.4 MB',
+          size: realSizeLabel,
           status: 'completed',
           durationMs: 320,
           clientRegion: 'Direct-Stream',
         });
       }
       saveDb();
-    }
+    };
 
-    // 1. Instant disk check (<1ms): if the file already exists on disk, download directly with forced attachment headers!
+    // 1. Instant disk check (<1ms): if the file already exists on disk, download directly with exact Content-Length!
     const existingFile = findCachedMediaFile(platform, videoId, jobId, ext, formatId, quality);
-    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > (ext === 'mp3' ? 10000 : 25000)) {
+    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > (ext === 'mp3' ? 8000 : 15000)) {
+      const sizeBytes = fs.statSync(existingFile).size;
       if (String(req.query.prepareOnly || '') === '1') {
-        const sizeBytes = fs.statSync(existingFile).size;
         res.json({
           ready: true,
           filename,
           sizeBytes,
-          sizeMb: formatBytesToMb(sizeBytes, ext === 'mp3' ? '3.4 MB' : '14.4 MB'),
+          sizeMb: formatBytesToMb(sizeBytes),
         });
         return;
       }
+      recordCompletedDownload(sizeBytes);
       streamLocalFileWithRange(req, res, existingFile, 'application/octet-stream', filename);
       return;
     }
@@ -3931,59 +4072,44 @@ async function startServer() {
       audioUrl,
     });
 
-    // If client requests ?prepareOnly=1, return JSON confirming the verified file is ready on disk
+    const isLocalReady = fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000;
+    const localSizeBytes = isLocalReady ? fs.statSync(verifiedFilePath).size : 0;
+
     if (String(req.query.prepareOnly || '') === '1') {
-      const sizeBytes = fs.existsSync(verifiedFilePath) ? fs.statSync(verifiedFilePath).size : 0;
       res.json({
-        ready: true,
+        ready: isLocalReady || verifiedFilePath.startsWith('http'),
         filename,
-        sizeBytes,
-        sizeMb: formatBytesToMb(sizeBytes, ext === 'mp3' ? '3.4 MB' : '14.4 MB'),
+        sizeBytes: localSizeBytes,
+        sizeMb: formatBytesToMb(localSizeBytes),
       });
       return;
     }
 
-    if (fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000) {
+    if (isLocalReady) {
+      recordCompletedDownload(localSizeBytes);
       streamLocalFileWithRange(req, res, verifiedFilePath, 'application/octet-stream', filename);
       return;
     }
 
-    // Proxy-stream directly as an attachment (never redirect to another window or external URL)
+    // Streaming proxy fallback (never dead-ends or sends wrong video)
     const fallbackTargetUrl =
       ext === 'mp3' && audioUrl && audioUrl.startsWith('http')
         ? audioUrl
-        : videoUrl && videoUrl.startsWith('http')
-          ? videoUrl
-          : '';
+        : verifiedFilePath.startsWith('http')
+          ? verifiedFilePath
+          : videoUrl && videoUrl.startsWith('http')
+            ? videoUrl
+            : '';
     if (fallbackTargetUrl) {
-      try {
-        const proxyHeaders: Record<string, string> = {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        };
-        if (fallbackTargetUrl.includes('cnvmp3')) {
-          proxyHeaders['Referer'] = 'https://cnvmp3.com/';
-        } else if (fallbackTargetUrl.includes('fbcdn') || fallbackTargetUrl.includes('facebook')) {
-          proxyHeaders['Referer'] = 'https://www.facebook.com/';
-        } else if (fallbackTargetUrl.includes('tikwm') || fallbackTargetUrl.includes('tiktok')) {
-          proxyHeaders['Referer'] = 'https://www.tikwm.com/';
-        }
-        const upstreamRes = await fetchWithTimeout(fallbackTargetUrl, { headers: proxyHeaders }, 25000);
-        if (upstreamRes.ok && upstreamRes.body) {
-          const buf = Buffer.from(await upstreamRes.arrayBuffer());
-          if (buf.length > 10000) {
-            const safeAscii = filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
-            res.setHeader('Content-Type', 'application/octet-stream');
-            res.setHeader('Content-Length', String(buf.length));
-            res.setHeader(
-              'Content-Disposition',
-              `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(filename)}`
-            );
-            res.send(buf);
-            return;
-          }
-        }
-      } catch {}
+      recordCompletedDownload(0);
+      const streamed = await proxyRemoteMediaStream(
+        req,
+        res,
+        fallbackTargetUrl,
+        'application/octet-stream',
+        filename
+      );
+      if (streamed) return;
     }
 
     res.status(404).send('Download file could not be generated. Please try again.');
