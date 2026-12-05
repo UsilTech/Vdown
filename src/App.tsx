@@ -1416,7 +1416,7 @@ export default function App() {
         className="bg-[#2c3e50] text-white border-b border-[#1f2d3a] sticky top-0 z-40 shadow-sm w-full"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="max-w-5xl w-full mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-6">
+        <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-6">
           {/* Brand Lockup (VDOWN) */}
           <a
             href="/"
@@ -1428,16 +1428,16 @@ export default function App() {
               setResolvedVideo(null);
               setResolveError(null);
             }}
-            className="flex items-center gap-2 whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
           >
-            <VdownLogoIcon className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow-xs" />
-            <span className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+            <VdownLogoIcon className="w-7 h-7 sm:w-9 sm:h-9 drop-shadow-xs" />
+            <span className="text-lg sm:text-2xl font-bold tracking-tight text-white">
               {cleanBrandName}
             </span>
           </a>
 
           {/* Navigation Links (How to?, More, Language, Extension — No Top-Right Contact Link) */}
-          <nav className="flex items-center gap-2.5 sm:gap-5 text-xs sm:text-sm font-semibold text-slate-100">
+          <nav className="flex items-center gap-2 sm:gap-5 text-xs sm:text-sm font-semibold text-slate-100 min-w-0">
             {/* How to? Dropdown */}
             {settings.showNavHowTo && (
               <div className="relative">
@@ -1559,7 +1559,7 @@ export default function App() {
                   }
                   className="flex items-center gap-1 hover:text-[#00a950] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1"
                 >
-                  <span className="font-mono text-[11px] bg-white/10 px-1.5 py-0.5 rounded">
+                  <span className="hidden sm:inline font-mono text-[11px] bg-white/10 px-1.5 py-0.5 rounded">
                     US
                   </span>
                   <span>{lang}</span>
@@ -1595,15 +1595,15 @@ export default function App() {
               </div>
             )}
 
-            {/* Chrome Extension Quick Trigger */}
+            {/* Chrome Extension Quick Trigger (visible on sm+; available in More menu on mobile) */}
             {settings.showNavExtension && (
               <button
                 onClick={() => openFullPage('extension')}
-                className="flex items-center gap-1 hover:text-[#00a950] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1"
+                className="hidden sm:flex items-center gap-1 hover:text-[#00a950] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1"
                 title="Browser Extension"
               >
                 <Layers className="w-4 h-4 text-[#00a950] shrink-0" />
-                <span className="hidden sm:inline">Extension</span>
+                <span>Extension</span>
               </button>
             )}
           </nav>
@@ -1912,7 +1912,7 @@ export default function App() {
                     {updates.map((upd) => (
                       <div
                         key={upd.id}
-                        className={`p-3.5 sm:p-4 rounded text-white text-base sm:text-[17px] leading-relaxed shadow-2xs break-words ${
+                        className={`p-3.5 sm:p-4 rounded text-white text-base sm:text-[17px] leading-relaxed shadow-2xs [overflow-wrap:anywhere] ${
                           upd.variant === 'blue' ? 'bg-[#3498db]' : 'bg-[#00a950]'
                         }`}
                       >
@@ -1957,7 +1957,7 @@ export default function App() {
                             onClick={() => toggleFaq(faq.id)}
                             className="w-full px-4 py-3.5 bg-[#f5f7f9] hover:bg-[#edf1f5] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                           >
-                            <span className="text-base sm:text-[17px] font-bold text-[#2c3e50] break-words">
+                            <span className="text-base sm:text-[17px] font-bold text-[#2c3e50] [overflow-wrap:anywhere] min-w-0">
                               {faq.question}
                             </span>
                             {isOpen ? (
@@ -1968,7 +1968,7 @@ export default function App() {
                           </button>
 
                           {isOpen && (
-                            <div className="px-4 py-3.5 bg-white text-base sm:text-[17px] text-slate-600 leading-relaxed border-t border-slate-200/80 break-words">
+                            <div className="px-4 py-3.5 bg-white text-base sm:text-[17px] text-slate-600 leading-relaxed border-t border-slate-200/80 [overflow-wrap:anywhere]">
                               {faq.answer}
                             </div>
                           )}

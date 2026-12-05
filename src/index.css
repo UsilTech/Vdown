@@ -6,6 +6,12 @@
     scroll-behavior: auto;
   }
 
+  html:not(.vdown-mobile-desktop-mode),
+  html:not(.vdown-mobile-desktop-mode) body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+
   body {
     width: 100%;
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;

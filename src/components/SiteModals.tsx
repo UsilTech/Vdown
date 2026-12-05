@@ -733,8 +733,8 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                   Copy the bookmarklet snippet below or drag it to your Chrome/Edge/Firefox Bookmarks Bar. Clicking it while watching any video automatically sends the URL to {brandName}:
                 </p>
-                <div className="flex items-center gap-2.5 pt-1">
-                  <code className="flex-1 p-2.5 bg-slate-900 text-[#00a950] text-xs sm:text-sm rounded font-mono truncate">
+                <div className="flex items-center gap-2.5 pt-1 min-w-0">
+                  <code className="flex-1 min-w-0 p-2.5 bg-slate-900 text-[#00a950] text-xs sm:text-sm rounded font-mono truncate">
                     {`javascript:window.location.href='${window.location.origin}/?url='+encodeURIComponent(window.location.href);`}
                   </code>
                   <button

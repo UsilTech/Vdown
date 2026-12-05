@@ -12,6 +12,7 @@
           var isDesktopUa = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
           if (vp && isTouch && smallScreen && isDesktopUa) {
             vp.setAttribute('content', 'width=1024');
+            document.documentElement.classList.add('vdown-mobile-desktop-mode');
           }
         } catch (e) {}
       })();
