@@ -20,6 +20,7 @@ import {
   Layers,
   History,
   Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import type {
   PlatformType,
@@ -629,6 +630,35 @@ export default function App() {
     'all' | FaqItem['category']
   >('all');
   const [announcementDismissed, setAnnouncementDismissed] = useState(false);
+  const [cookieConsent, setCookieConsent] = useState<'accepted' | 'rejected' | null>(() => {
+    try {
+      const saved = localStorage.getItem('vdown_cookie_consent');
+      return saved === 'accepted' || saved === 'rejected' ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [cookieBannerDismissed, setCookieBannerDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('vdown_cookie_consent_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleCookieConsent = (choice: 'accepted' | 'rejected') => {
+    setCookieConsent(choice);
+    try {
+      localStorage.setItem('vdown_cookie_consent', choice);
+    } catch {}
+  };
+
+  const handleDismissCookieBanner = () => {
+    setCookieBannerDismissed(true);
+    try {
+      sessionStorage.setItem('vdown_cookie_consent_dismissed', '1');
+    } catch {}
+  };
 
   const t = TRANSLATIONS[lang];
 
@@ -2095,6 +2125,66 @@ export default function App() {
           </p>
         </div>
       </footer>
+
+      {/* =====================================================================
+          COOKIE CONSENT BANNER (Bottom Card)
+         ===================================================================== */}
+      {cookieConsent === null && !cookieBannerDismissed && activeModal !== 'privacy' && (
+        <aside
+          role="dialog"
+          aria-label="Cookie consent"
+          className="fixed bottom-3 sm:bottom-5 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[440px] z-50 bg-white border border-slate-200 rounded-2xl shadow-[0_10px_35px_rgba(15,23,42,0.14)] p-4 sm:p-5 text-left"
+        >
+          <div className="flex items-start justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2.5">
+              <ShieldCheck className="w-6 h-6 text-[#009944] shrink-0 stroke-[2.2]" />
+              <h2 className="text-[17px] sm:text-lg font-extrabold text-slate-900 tracking-tight">
+                Your Privacy Matters
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={handleDismissCookieBanner}
+              aria-label="Close privacy banner"
+              title="Close"
+              className="p-1 -mr-1.5 -mt-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <p className="text-[15px] sm:text-base text-slate-800 leading-relaxed mb-4">
+            We use cookies to improve your browsing experience and understand how visitors use our website.{' '}
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('privacy');
+              }}
+              className="text-[#009944] font-semibold underline underline-offset-2 hover:text-[#007a36] cursor-pointer"
+            >
+              Learn More
+            </a>
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => handleCookieConsent('accepted')}
+              className="w-full py-2.5 px-4 rounded-full bg-[#009944] hover:bg-[#008239] text-white text-[15px] sm:text-base font-semibold transition-colors cursor-pointer"
+            >
+              Allow
+            </button>
+            <button
+              type="button"
+              onClick={() => handleCookieConsent('rejected')}
+              className="w-full py-2.5 px-4 rounded-full bg-white border border-slate-300 hover:bg-slate-50 text-slate-600 text-[15px] sm:text-base font-semibold transition-colors cursor-pointer"
+            >
+              Reject
+            </button>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
