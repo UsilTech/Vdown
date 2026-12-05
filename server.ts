@@ -152,9 +152,7 @@ const INITIAL_DB: DatabaseSchema = {
       "VDOWN does not host any videos on its servers. All videos that you download are hosted on YouTube, TikTok, or Facebook's CDNs.",
     footerDisclaimerLine2:
       'VDOWN is a Social Media Services website and is not associated by any means to Google LLC, ByteDance Ltd., or Meta Platforms, Inc.',
-    aboutPageContent: `## About VDOWN (vdown.one)
-
-**VDOWN** is a free-to-use online video downloader at **vdown.one** that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
+    aboutPageContent: `**VDOWN** is a free-to-use online video downloader at **vdown.one** that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
 
 Our goal is to provide a **simple, fast, and user-friendly** video downloading experience without requiring users to install additional software or create an account.
 
@@ -164,11 +162,11 @@ Our goal is to provide a **simple, fast, and user-friendly** video downloading e
 
 We value your privacy and aim to make using VDOWN straightforward. However, certain technical information, such as IP addresses or cookies, may be processed by our hosting, security, analytics, or advertising providers as described in our **Privacy Policy**.
 
-## Supporting VDOWN
+## Supporting VDOWN & Contact
 
 We display advertisements, including **Google Ads** where applicable, to help cover our server, maintenance, and operational costs and keep VDOWN **100% free to use**.
 
-If you enjoy using our service and would like to support us, consider allowing advertisements on **vdown.one** by disabling your ad blocker while visiting. We strive to maintain a safe, user-friendly, and non-intrusive advertising experience while respecting our visitors.
+If you enjoy using our service and would like to support us, consider allowing advertisements on **vdown.one** by disabling your ad blocker while visiting. For inquiries or support, contact us at **info@vdown.one**.
 
 **Thank you for choosing VDOWN and supporting our service!**`,
     termsPageContent: `By accessing or using **VDOWN** (**vdown.one**), you agree to comply with and be bound by the **Terms of Use** outlined on this page. Please read these Terms carefully before using our website and services.
@@ -239,7 +237,7 @@ VDOWN respects the intellectual property rights of content creators and rights o
 - Relevant **URLs or links** and a description of the allegedly infringing material.
 - Evidence of ownership or authorization to represent the rights holder, plus a **good-faith declaration** that the information provided is accurate.
 
-Please submit copyright-related complaints through our **Contact Us** page on **vdown.one**.
+Please submit copyright-related complaints to **info@vdown.one** or through our **Contact Us** page on **vdown.one**.
 
 ## 8. Privacy Policy
 
@@ -285,7 +283,7 @@ These Terms shall be governed by the applicable laws of the jurisdiction in whic
 
 ## 18. Contact Us
 
-If you have questions, concerns, or complaints regarding these Terms of Use, please contact us through the **Contact Us** page on **vdown.one**. Thank you for using **VDOWN** responsibly.`,
+If you have questions, concerns, or complaints regarding these Terms of Use, please contact us at **info@vdown.one** or through the **Contact Us** page on **vdown.one**. Thank you for using **VDOWN** responsibly.`,
     privacyPageContent: `This Privacy Policy explains how **VDOWN** (**"we," "us," or "our"**) collects, uses, maintains, and discloses information from users (**"Users"**) of the **vdown.one** website (**"Site"**). This Privacy Policy applies to the Site and all products, features, and services offered by VDOWN.
 
 ## 1. Personal Identification Information
@@ -352,14 +350,14 @@ Disabling personalized advertising does not necessarily stop advertisements from
 
 By using **vdown.one**, you acknowledge that you have read and understood this Privacy Policy. If you do not agree, please discontinue using our Site.
 
-If you have any questions, concerns, or privacy requests, please reach out through our **Contact Us** page on **vdown.one**.`,
-    disclaimerPageContent: `## Service & Copyright Disclaimer
-
-**VDOWN (vdown.one) does not host any copyrighted videos on its servers.** All videos and audio tracks that you download are hosted directly on **YouTube, TikTok, or Facebook CDNs**.
+If you have any questions, concerns, or privacy requests, please email us at **info@vdown.one** or reach out through our **Contact Us** page on **vdown.one**.`,
+    disclaimerPageContent: `**VDOWN (vdown.one) does not host any copyrighted videos on its servers.** All videos and audio tracks that you download are hosted directly on **YouTube, TikTok, or Facebook CDNs**.
 
 ## No Third-Party Affiliation
 
-**VDOWN** is an independent Social Media Services utility and is **not affiliated with, endorsed by, or sponsored by** Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook). Users are solely responsible for complying with copyright laws and platform terms.`,
+**VDOWN** is an independent Social Media Services utility and is **not affiliated with, endorsed by, or sponsored by** Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook). Users are solely responsible for complying with copyright laws and platform terms.
+
+For copyright notices or legal questions, please contact **info@vdown.one**.`,
 
     youtubeEnabled: true,
     tiktokEnabled: true,
@@ -621,24 +619,30 @@ function loadDb(): DatabaseSchema {
         aboutPageContent:
           !parsed.settings?.aboutPageContent ||
           parsed.settings.aboutPageContent.startsWith('VDOWN is a high-speed online video downloader') ||
+          parsed.settings.aboutPageContent.startsWith('## About VDOWN (vdown.one)') ||
           !parsed.settings.aboutPageContent.includes('## ')
             ? INITIAL_DB.settings.aboutPageContent
             : parsed.settings.aboutPageContent,
         termsPageContent:
           !parsed.settings?.termsPageContent ||
           parsed.settings.termsPageContent.startsWith('By using VDOWN, you agree to download videos solely') ||
-          !parsed.settings.termsPageContent.includes('## ')
+          !parsed.settings.termsPageContent.includes('## ') ||
+          (parsed.settings.termsPageContent.includes('## 18. Contact Us') &&
+            !parsed.settings.termsPageContent.includes('info@vdown.one'))
             ? INITIAL_DB.settings.termsPageContent
             : parsed.settings.termsPageContent,
         privacyPageContent:
           !parsed.settings?.privacyPageContent ||
           parsed.settings.privacyPageContent.startsWith('VDOWN does not require user registration') ||
-          !parsed.settings.privacyPageContent.includes('## ')
+          !parsed.settings.privacyPageContent.includes('## ') ||
+          (parsed.settings.privacyPageContent.includes('## 11. Your Acceptance & Contacting Us') &&
+            !parsed.settings.privacyPageContent.includes('info@vdown.one'))
             ? INITIAL_DB.settings.privacyPageContent
             : parsed.settings.privacyPageContent,
         disclaimerPageContent:
           !parsed.settings?.disclaimerPageContent ||
-          !parsed.settings.disclaimerPageContent.includes('## ')
+          !parsed.settings.disclaimerPageContent.includes('## ') ||
+          parsed.settings.disclaimerPageContent.startsWith('## Service & Copyright Disclaimer')
             ? INITIAL_DB.settings.disclaimerPageContent
             : parsed.settings.disclaimerPageContent,
         robotsTxtContent: parsed.settings?.robotsTxtContent

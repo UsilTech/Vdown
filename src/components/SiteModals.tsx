@@ -213,31 +213,31 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
             {activeModal === 'admin-login' && (
               <>
                 <Lock className="w-5 h-5 text-[#00a950] shrink-0" />
-                <span>Administrator — {brandName}</span>
+                <span>Admin Login</span>
               </>
             )}
             {activeModal === 'howto' && (
               <>
                 <Info className="w-5 h-5 text-[#00a950] shrink-0" />
-                <span>How to Use {brandName} — Step-by-Step Guide</span>
+                <span>How to Use</span>
               </>
             )}
             {activeModal === 'batch' && (
               <>
                 <Layers className="w-5 h-5 text-[#00a950] shrink-0" />
-                <span>Batch Multi-Platform Video Downloader</span>
+                <span>Batch Downloader</span>
               </>
             )}
             {activeModal === 'contact' && (
               <>
                 <Send className="w-5 h-5 text-[#00a950] shrink-0" />
-                <span>Contact Us — {brandName}</span>
+                <span>Contact Us</span>
               </>
             )}
             {activeModal === 'extension' && (
               <>
                 <Bookmark className="w-5 h-5 text-[#00a950] shrink-0" />
-                <span>Browser Extension &amp; 1-Click Quick Downloader</span>
+                <span>Browser Extension</span>
               </>
             )}
             {(activeModal === 'terms' ||
@@ -248,12 +248,12 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 <Info className="w-5 h-5 text-[#00a950] shrink-0" />
                 <span>
                   {activeModal === 'about'
-                    ? `About Us — ${brandName}`
+                    ? 'About Us'
                     : activeModal === 'terms'
-                    ? `Terms — ${brandName}`
+                    ? 'Terms of Use'
                     : activeModal === 'privacy'
-                    ? `Privacy — ${brandName}`
-                    : `Disclaimer — ${brandName}`}
+                    ? 'Privacy Policy'
+                    : 'Disclaimer'}
                 </span>
               </>
             )}
@@ -380,33 +380,33 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
               </div>
 
               {howToPlatform === 'facebook' && (
-                <div className="space-y-4 text-base sm:text-lg text-slate-700">
+                <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       01. Copy the Facebook Video or Reel Link
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       On Facebook, click the <strong>Share</strong> button under any public video, Watch stream, or Reel and select <strong>Copy Link</strong> (supports <code className="bg-slate-200 px-1.5 py-0.5 rounded">facebook.com/watch</code>, <code className="bg-slate-200 px-1.5 py-0.5 rounded">fb.watch</code>, and <code className="bg-slate-200 px-1.5 py-0.5 rounded">facebook.com/share/v/</code>).
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       02. Paste into {brandName} Input Box
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Paste the link into the input field on the homepage and click the <strong>Download</strong> button.
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       03. Choose Normal (720p) or Full HD (1080p) MP4 with Sound
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Select <strong>Download Video in HD Quality</strong> or <strong>Normal Quality</strong>, or extract the MP3 audio track directly to your device.
                     </p>
                   </div>
                   <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-sm sm:text-base text-slate-600">
+                    <span className="text-base sm:text-[17px] text-slate-600">
                       Want to test Facebook extraction right now?
                     </span>
                     <button
@@ -425,33 +425,33 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
               )}
 
               {howToPlatform === 'youtube' && (
-                <div className="space-y-4 text-base sm:text-lg text-slate-700">
+                <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       01. Copy the YouTube Watch or Shorts URL
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Copy the URL from your browser address bar or tap <strong>Share → Copy Link</strong> in the YouTube app (<code className="bg-slate-200 px-1.5 py-0.5 rounded">youtube.com/watch?v=...</code>, <code className="bg-slate-200 px-1.5 py-0.5 rounded">youtu.be/...</code>, or <code className="bg-slate-200 px-1.5 py-0.5 rounded">youtube.com/shorts/...</code>).
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       02. Resolve Available Streams
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Paste the link into {brandName} and click <strong>Download</strong>. Our backend fetches live metadata, thumbnail, duration, and muxed H.264 + AAC stereo streams.
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       03. Save 1080p60 MP4 or 320kbps MP3
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Click <strong>Download</strong> next to your preferred resolution (1080p, 720p, 480p) or studio-grade MP3 audio.
                     </p>
                   </div>
                   <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-sm sm:text-base text-slate-600">
+                    <span className="text-base sm:text-[17px] text-slate-600">
                       Want to test YouTube extraction right now?
                     </span>
                     <button
@@ -468,33 +468,33 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
               )}
 
               {howToPlatform === 'tiktok' && (
-                <div className="space-y-4 text-base sm:text-lg text-slate-700">
+                <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       01. Copy Any TikTok Video Link
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       In the TikTok app or web player, tap <strong>Share → Copy Link</strong> (works with full <code className="bg-slate-200 px-1.5 py-0.5 rounded">tiktok.com/@user/video/...</code> and short <code className="bg-slate-200 px-1.5 py-0.5 rounded">vm.tiktok.com/...</code> URLs).
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       02. Automatic Watermark Removal
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Our backend extractor queries the clean source stream to strip the bouncing TikTok username watermark automatically while preserving original 1080p quality and stereo sound.
                     </p>
                   </div>
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
-                    <div className="font-bold text-base sm:text-lg text-slate-900">
+                    <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                       03. Download MP4 (No Watermark) or Original MP3 Sound
                     </div>
-                    <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                       Choose between <strong>MP4 Without Watermark (HD)</strong>, <strong>MP4 With Watermark</strong>, or <strong>Original Sound (MP3)</strong>.
                     </p>
                   </div>
                   <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-sm sm:text-base text-slate-600">
+                    <span className="text-base sm:text-[17px] text-slate-600">
                       Want to test TikTok No-Watermark extraction right now?
                     </span>
                     <button
@@ -517,7 +517,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
           {/* 2. BATCH MULTI-URL DOWNLOADER PAGE */}
           {activeModal === 'batch' && (
             <div className="space-y-5">
-              <p className="text-base sm:text-lg text-slate-700 leading-relaxed">
+              <p className="text-[17px] sm:text-lg text-slate-700 leading-relaxed">
                 Paste up to 10 video links (one per line) from YouTube, TikTok, or Facebook to resolve and download them all in one batch.
               </p>
               <form onSubmit={handleRunBatch} className="space-y-4">
@@ -526,7 +526,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                   value={batchInput}
                   onChange={(e) => setBatchInput(e.target.value)}
                   placeholder="Paste one video link per line..."
-                  className="w-full p-3.5 text-sm sm:text-base font-mono border border-slate-300 rounded focus:outline-none focus:border-[#00a950]"
+                  className="w-full p-3.5 text-base font-mono border border-slate-300 rounded focus:outline-none focus:border-[#00a950]"
                 />
                 <div className="flex justify-end">
                   <button
@@ -551,7 +551,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
 
               {batchResults.length > 0 && (
                 <div className="space-y-3 pt-3 border-t border-slate-200">
-                  <div className="text-sm sm:text-base font-bold text-slate-800">
+                  <div className="text-base sm:text-[17px] font-bold text-slate-800">
                     Resolved Batch Queue ({batchResults.length})
                   </div>
                   {batchResults.map((item, idx) => (
@@ -562,10 +562,10 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                       {item.video ? (
                         <>
                           <div className="min-w-0">
-                            <div className="text-sm sm:text-base font-bold text-slate-900 truncate">
+                            <div className="text-base sm:text-[17px] font-bold text-slate-900 truncate">
                               [{item.video.platform.toUpperCase()}] {item.video.title}
                             </div>
-                            <div className="text-xs sm:text-sm text-slate-500">
+                            <div className="text-sm sm:text-base text-slate-500">
                               {item.video.author} · {item.video.duration}
                             </div>
                           </div>
@@ -582,7 +582,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                           </div>
                         </>
                       ) : (
-                        <div className="text-sm text-red-600">
+                        <div className="text-base text-red-600">
                           {item.url} — {item.error}
                         </div>
                       )}
@@ -599,10 +599,10 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
               {contactSent ? (
                 <div className="py-10 text-center space-y-4">
                   <CheckCircle2 className="w-12 h-12 text-[#00a950] mx-auto" />
-                  <h4 className="text-lg sm:text-xl font-bold text-slate-900">
+                  <h4 className="text-xl sm:text-2xl font-bold text-slate-900">
                     Message Received!
                   </h4>
-                  <p className="text-sm sm:text-base text-slate-600 max-w-md mx-auto leading-relaxed">
+                  <p className="text-base sm:text-[17px] text-slate-600 max-w-md mx-auto leading-relaxed">
                     Thank you for reaching out. Your message has been logged directly to the {brandName} Support Inbox and our engineering team will review it shortly.
                   </p>
                   <button
@@ -614,17 +614,24 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleContactSubmit} className="space-y-5">
-                  <p className="text-base sm:text-lg text-slate-700 leading-relaxed">
-                    Found a YouTube, TikTok, or Facebook link that wasn&apos;t recognized? Send us the link or your feedback below.
+                  <p className="text-[17px] sm:text-lg text-slate-700 leading-relaxed">
+                    Found a YouTube, TikTok, or Facebook link that wasn&apos;t recognized? Send us the link below or email us directly at{' '}
+                    <a
+                      href="mailto:info@vdown.one"
+                      className="font-bold text-[#00a950] hover:underline"
+                    >
+                      info@vdown.one
+                    </a>
+                    .
                   </p>
                   {contactError && (
-                    <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-sm sm:text-base rounded">
+                    <div className="p-3.5 bg-red-50 border border-red-200 text-red-700 text-base rounded">
                       {contactError}
                     </div>
                   )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm sm:text-base font-bold text-slate-700 mb-1.5">
+                      <label className="block text-base font-bold text-slate-700 mb-1.5">
                         Your Name *
                       </label>
                       <input
@@ -637,7 +644,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-sm sm:text-base font-bold text-slate-700 mb-1.5">
+                      <label className="block text-base font-bold text-slate-700 mb-1.5">
                         Email Address *
                       </label>
                       <input
@@ -652,7 +659,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-sm sm:text-base font-bold text-slate-700 mb-1.5">
+                      <label className="block text-base font-bold text-slate-700 mb-1.5">
                         Topic
                       </label>
                       <select
@@ -673,7 +680,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm sm:text-base font-bold text-slate-700 mb-1.5">
+                      <label className="block text-base font-bold text-slate-700 mb-1.5">
                         Video Link (Optional)
                       </label>
                       <input
@@ -686,7 +693,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="block text-sm sm:text-base font-bold text-slate-700 mb-1.5">
+                    <label className="block text-base font-bold text-slate-700 mb-1.5">
                       Message *
                     </label>
                     <textarea
@@ -714,16 +721,16 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
 
           {/* 4. CHROME EXTENSION & BOOKMARKLET PAGE */}
           {activeModal === 'extension' && (
-            <div className="space-y-5 text-base sm:text-lg text-slate-700">
-              <p className="text-base sm:text-lg text-slate-700 leading-relaxed">
+            <div className="space-y-5 text-base sm:text-[17px] text-slate-700">
+              <p className="text-[17px] sm:text-lg text-slate-700 leading-relaxed">
                 Download any YouTube, TikTok, or Facebook video with a single click straight from the video page using the official <strong>{brandName} Quick Helper</strong> bookmarklet or URL prefix trick.
               </p>
 
               <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2.5">
-                <div className="font-bold text-base sm:text-lg text-slate-900">
+                <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                   Method 1: 1-Click Browser Bookmarklet
                 </div>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                   Copy the bookmarklet snippet below or drag it to your Chrome/Edge/Firefox Bookmarks Bar. Clicking it while watching any video automatically sends the URL to {brandName}:
                 </p>
                 <div className="flex items-center gap-2.5 pt-1">
@@ -747,10 +754,10 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
               </div>
 
               <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2.5">
-                <div className="font-bold text-base sm:text-lg text-slate-900">
+                <div className="font-bold text-lg sm:text-[19px] text-slate-900">
                   Method 2: Direct URL Parameter (`?url=`)
                 </div>
-                <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                <p className="text-base sm:text-[17px] text-slate-600 leading-relaxed">
                   Append <code className="bg-slate-200 px-1.5 py-0.5 rounded">?url=YOUR_VIDEO_LINK</code> to {brandName} and our downloader will automatically resolve the video upon arrival.
                 </p>
               </div>
@@ -822,7 +829,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                   elements.push(
                     <ul
                       key={`ul-${keyPrefix}`}
-                      className="list-disc pl-6 space-y-1.5 text-sm sm:text-base text-slate-700 leading-relaxed"
+                      className="list-disc pl-6 space-y-2 text-base sm:text-[17px] text-slate-700 leading-relaxed"
                     >
                       {listItems.map((item, i) => (
                         <li key={i}>{renderInlineFormatting(item)}</li>
@@ -850,7 +857,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                   elements.push(
                     <h5
                       key={`h-${idx}`}
-                      className="text-base sm:text-lg font-extrabold text-slate-900 pt-3 pb-1 border-b border-slate-100"
+                      className="text-lg sm:text-xl font-extrabold text-slate-900 pt-3.5 pb-1 border-b border-slate-100"
                     >
                       {renderInlineFormatting(headingText)}
                     </h5>
@@ -859,50 +866,22 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 }
 
                 elements.push(
-                  <p key={`p-${idx}`} className="text-sm sm:text-base leading-relaxed text-slate-700">
+                  <p key={`p-${idx}`} className="text-base sm:text-[17px] leading-relaxed text-slate-700">
                     {renderInlineFormatting(line)}
                   </p>
                 );
               });
 
               flushList(lines.length);
-              return <div className="space-y-3">{elements}</div>;
+              return <div className="space-y-3.5">{elements}</div>;
             };
 
             return (
               <div className="space-y-4 text-slate-700 leading-relaxed">
-                {activeModal === 'about' && (
-                  <>
-                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                      About Us — {brandName}
-                    </h4>
-                    {renderFormattedPage(settings.aboutPageContent)}
-                  </>
-                )}
-                {activeModal === 'terms' && (
-                  <>
-                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                      Terms of Use — {brandName}
-                    </h4>
-                    {renderFormattedPage(settings.termsPageContent)}
-                  </>
-                )}
-                {activeModal === 'privacy' && (
-                  <>
-                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                      Privacy Policy — {brandName}
-                    </h4>
-                    {renderFormattedPage(settings.privacyPageContent)}
-                  </>
-                )}
-                {activeModal === 'disclaimer' && (
-                  <>
-                    <h4 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                      Disclaimer — {brandName}
-                    </h4>
-                    {renderFormattedPage(settings.disclaimerPageContent)}
-                  </>
-                )}
+                {activeModal === 'about' && renderFormattedPage(settings.aboutPageContent)}
+                {activeModal === 'terms' && renderFormattedPage(settings.termsPageContent)}
+                {activeModal === 'privacy' && renderFormattedPage(settings.privacyPageContent)}
+                {activeModal === 'disclaimer' && renderFormattedPage(settings.disclaimerPageContent)}
               </div>
             );
           })()}

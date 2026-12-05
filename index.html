@@ -3,6 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var vp = document.querySelector('meta[name="viewport"]');
+          var isTouch = navigator.maxTouchPoints > 0;
+          var smallScreen = Math.min(window.screen.width || 999, window.screen.height || 999) <= 600;
+          var isDesktopUa = !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+          if (vp && isTouch && smallScreen && isDesktopUa) {
+            vp.setAttribute('content', 'width=1024');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>VDOWN — Multi-Platform Video Downloader</title>
 
     <!-- Browser Tab & Social Share Favicon Suite -->

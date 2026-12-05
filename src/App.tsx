@@ -192,9 +192,7 @@ const DEFAULT_SETTINGS: ExtractorSettings = {
     "VDOWN does not host any videos on its servers. All videos that you download are hosted on YouTube, TikTok, or Facebook's CDNs.",
   footerDisclaimerLine2:
     'VDOWN is a Social Media Services website and is not associated by any means to Google LLC, ByteDance Ltd., or Meta Platforms, Inc.',
-  aboutPageContent: `## About VDOWN (vdown.one)
-
-**VDOWN** is a free-to-use online video downloader at **vdown.one** that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
+  aboutPageContent: `**VDOWN** is a free-to-use online video downloader at **vdown.one** that helps users access and download videos from supported social media platforms and other supported websites for offline viewing. Our service works by processing supported video links and generating downloadable links whenever available.
 
 Our goal is to provide a **simple, fast, and user-friendly** video downloading experience without requiring users to install additional software or create an account.
 
@@ -204,11 +202,11 @@ Our goal is to provide a **simple, fast, and user-friendly** video downloading e
 
 We value your privacy and aim to make using VDOWN straightforward. However, certain technical information, such as IP addresses or cookies, may be processed by our hosting, security, analytics, or advertising providers as described in our **Privacy Policy**.
 
-## Supporting VDOWN
+## Supporting VDOWN & Contact
 
 We display advertisements, including **Google Ads** where applicable, to help cover our server, maintenance, and operational costs and keep VDOWN **100% free to use**.
 
-If you enjoy using our service and would like to support us, consider allowing advertisements on **vdown.one** by disabling your ad blocker while visiting. We strive to maintain a safe, user-friendly, and non-intrusive advertising experience while respecting our visitors.
+If you enjoy using our service and would like to support us, consider allowing advertisements on **vdown.one** by disabling your ad blocker while visiting. For inquiries or support, contact us at **info@vdown.one**.
 
 **Thank you for choosing VDOWN and supporting our service!**`,
   termsPageContent: `By accessing or using **VDOWN** (**vdown.one**), you agree to comply with and be bound by the **Terms of Use** outlined on this page. Please read these Terms carefully before using our website and services.
@@ -279,7 +277,7 @@ VDOWN respects the intellectual property rights of content creators and rights o
 - Relevant **URLs or links** and a description of the allegedly infringing material.
 - Evidence of ownership or authorization to represent the rights holder, plus a **good-faith declaration** that the information provided is accurate.
 
-Please submit copyright-related complaints through our **Contact Us** page on **vdown.one**.
+Please submit copyright-related complaints to **info@vdown.one** or through our **Contact Us** page on **vdown.one**.
 
 ## 8. Privacy Policy
 
@@ -325,7 +323,7 @@ These Terms shall be governed by the applicable laws of the jurisdiction in whic
 
 ## 18. Contact Us
 
-If you have questions, concerns, or complaints regarding these Terms of Use, please contact us through the **Contact Us** page on **vdown.one**. Thank you for using **VDOWN** responsibly.`,
+If you have questions, concerns, or complaints regarding these Terms of Use, please contact us at **info@vdown.one** or through the **Contact Us** page on **vdown.one**. Thank you for using **VDOWN** responsibly.`,
   privacyPageContent: `This Privacy Policy explains how **VDOWN** (**"we," "us," or "our"**) collects, uses, maintains, and discloses information from users (**"Users"**) of the **vdown.one** website (**"Site"**). This Privacy Policy applies to the Site and all products, features, and services offered by VDOWN.
 
 ## 1. Personal Identification Information
@@ -392,14 +390,14 @@ Disabling personalized advertising does not necessarily stop advertisements from
 
 By using **vdown.one**, you acknowledge that you have read and understood this Privacy Policy. If you do not agree, please discontinue using our Site.
 
-If you have any questions, concerns, or privacy requests, please reach out through our **Contact Us** page on **vdown.one**.`,
-  disclaimerPageContent: `## Service & Copyright Disclaimer
-
-**VDOWN (vdown.one) does not host any copyrighted videos on its servers.** All videos and audio tracks that you download are hosted directly on **YouTube, TikTok, or Facebook CDNs**.
+If you have any questions, concerns, or privacy requests, please email us at **info@vdown.one** or reach out through our **Contact Us** page on **vdown.one**.`,
+  disclaimerPageContent: `**VDOWN (vdown.one) does not host any copyrighted videos on its servers.** All videos and audio tracks that you download are hosted directly on **YouTube, TikTok, or Facebook CDNs**.
 
 ## No Third-Party Affiliation
 
-**VDOWN** is an independent Social Media Services utility and is **not affiliated with, endorsed by, or sponsored by** Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook). Users are solely responsible for complying with copyright laws and platform terms.`,
+**VDOWN** is an independent Social Media Services utility and is **not affiliated with, endorsed by, or sponsored by** Google LLC (YouTube), ByteDance Ltd. (TikTok), or Meta Platforms, Inc. (Facebook). Users are solely responsible for complying with copyright laws and platform terms.
+
+For copyright notices or legal questions, please contact **info@vdown.one**.`,
 
   youtubeEnabled: true,
   tiktokEnabled: true,
@@ -1406,16 +1404,16 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen w-full pt-14 flex flex-col bg-white text-slate-800"
+      className="min-h-screen w-full flex flex-col bg-white text-slate-800"
       onClick={() => {
         if (openDropdown) setOpenDropdown(null);
       }}
     >
       {/* =====================================================================
-          TOP NAVIGATION BAR (Sticky/Fixed to Top of Viewport, No Contact Link in Top Right)
+          TOP NAVIGATION BAR (Sticky to Top of Viewport, No Contact Link in Top Right)
          ===================================================================== */}
       <header
-        className="bg-[#2c3e50] text-white border-b border-[#1f2d3a] fixed top-0 left-0 right-0 z-40 shadow-sm w-full"
+        className="bg-[#2c3e50] text-white border-b border-[#1f2d3a] sticky top-0 z-40 shadow-sm w-full"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="max-w-5xl w-full mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-6">
@@ -1545,7 +1543,7 @@ export default function App() {
                       }}
                       className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
                     >
-                      Chrome Extension &amp; Bookmarklet
+                      Browser Extension
                     </button>
                   </div>
                 )}
@@ -1602,7 +1600,7 @@ export default function App() {
               <button
                 onClick={() => openFullPage('extension')}
                 className="flex items-center gap-1 hover:text-[#00a950] transition-colors whitespace-nowrap shrink-0 cursor-pointer py-1"
-                title="Browser Extension & 1-Click Helper"
+                title="Browser Extension"
               >
                 <Layers className="w-4 h-4 text-[#00a950] shrink-0" />
                 <span className="hidden sm:inline">Extension</span>
@@ -1688,18 +1686,18 @@ export default function App() {
 
               {/* Main Downloader Title & Subtitle */}
               <h1
-                className="text-lg sm:text-xl md:text-2xl font-bold text-[#2c3e50] mt-1.5 px-1"
+                className="text-xl sm:text-2xl md:text-[26px] font-bold text-[#2c3e50] mt-1.5 px-1"
                 style={{ textWrap: 'balance' }}
               >
                 {heroHeading}
               </h1>
-              <p className="text-sm sm:text-base text-slate-500 mt-1 px-2">
+              <p className="text-base sm:text-[17px] text-slate-500 mt-1 px-2">
                 {lang === 'EN' ? settings.siteTagline || t.subtitle : t.subtitle}
               </p>
 
               {/* Interactive Platform Switcher Tabs (Facebook / YouTube / TikTok) */}
               {settings.showPlatformTabs && (
-                <div className="mt-5 inline-flex items-center justify-center gap-1 sm:gap-2 p-1.5 bg-[#e6ecf1] rounded-md max-w-full mx-auto">
+                <div className="mt-5 inline-flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 sm:gap-2 p-1.5 bg-[#e6ecf1] rounded-md max-w-full mx-auto">
                   {(
                     [
                       { id: 'facebook', name: 'Facebook', note: '' },
@@ -1711,7 +1709,7 @@ export default function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => handleSelectPlatformMode(tab.id)}
-                      className={`px-2.5 sm:px-5 py-2 sm:py-2.5 rounded text-sm sm:text-base md:text-lg transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-2.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[17px] md:text-[19px] transition-colors cursor-pointer whitespace-nowrap ${
                         selectedPlatformMode === tab.id
                           ? 'bg-[#00a950] text-white shadow-xs'
                           : 'text-[#2c3e50] hover:bg-white/60'
@@ -1719,7 +1717,7 @@ export default function App() {
                     >
                       <span className="font-extrabold sm:font-black tracking-tight">{tab.name}</span>
                       {tab.note && (
-                        <span className="font-normal text-xs sm:text-sm md:text-base opacity-90">
+                        <span className="font-normal text-sm sm:text-[15px] md:text-[17px] opacity-90">
                           {tab.note}
                         </span>
                       )}
@@ -1753,7 +1751,7 @@ export default function App() {
                       if (resolveError) setResolveError(null);
                     }}
                     placeholder={inputPlaceholder}
-                    className="flex-1 py-3.5 px-1.5 text-sm sm:text-base text-slate-800 placeholder:text-slate-400 focus:outline-none min-w-0"
+                    className="flex-1 py-3.5 px-1.5 text-base sm:text-[17px] text-slate-800 placeholder:text-slate-400 focus:outline-none min-w-0"
                   />
 
                   {/* Clear Input Button when non-empty */}
@@ -1775,7 +1773,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={resolving}
-                    className="bg-[#2c3e50] hover:bg-[#00a950] text-white font-bold text-sm sm:text-base px-4 sm:px-6 py-3.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                    className="bg-[#2c3e50] hover:bg-[#00a950] text-white font-bold text-base sm:text-[17px] px-4 sm:px-6 py-3.5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     {resolving ? (
                       <>
@@ -1798,7 +1796,7 @@ export default function App() {
 
               {/* Instant 1-Click Sample Links for Quick Testing */}
               {settings.showQuickSamples && sampleLinks.length > 0 && (
-                <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs sm:text-sm text-slate-500 px-1">
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm sm:text-[15px] text-slate-500 px-1">
                   <span>Quick Test Samples:</span>
                   {sampleLinks
                     .filter(
@@ -1834,7 +1832,7 @@ export default function App() {
 
               {/* Error Alert */}
               {resolveError && (
-                <div className="mt-4 max-w-2xl w-full mx-auto p-3.5 bg-red-50 border border-red-200 rounded text-red-700 text-xs sm:text-sm flex items-center justify-between gap-2 text-left">
+                <div className="mt-4 max-w-2xl w-full mx-auto p-3.5 bg-red-50 border border-red-200 rounded text-red-700 text-sm sm:text-base flex items-center justify-between gap-2 text-left">
                   <div className="flex items-center gap-2 min-w-0">
                     <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
                     <span className="break-words">{resolveError}</span>
@@ -1871,7 +1869,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openFullPage('howto')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00a950] hover:bg-[#008f43] text-white text-sm font-bold rounded shadow-xs transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#00a950] hover:bg-[#008f43] text-white text-base font-bold rounded shadow-xs transition-colors cursor-pointer"
                   >
                     <Info className="w-4 h-4 fill-white text-[#00a950] shrink-0" />
                     <span>
@@ -1895,7 +1893,7 @@ export default function App() {
                 <div className="border border-[#2c3e50] rounded-t-sm bg-white shadow-xs overflow-hidden">
                   {/* Dark Header Bar */}
                   <div className="bg-[#2c3e50] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm sm:text-base font-bold">
+                    <div className="flex items-center gap-2 text-base sm:text-lg font-bold">
                       <Bell className="w-4 h-4 fill-current shrink-0" />
                       <h2 id="updates-heading">
                         {lang === 'EN'
@@ -1903,7 +1901,7 @@ export default function App() {
                           : t.updatesHeader}
                       </h2>
                     </div>
-                    <span className="text-xs text-slate-300">
+                    <span className="text-xs sm:text-sm text-slate-300">
                       {settings.updatesSectionSubtitle ||
                         'YouTube · TikTok · Facebook Engine'}
                     </span>
@@ -1914,7 +1912,7 @@ export default function App() {
                     {updates.map((upd) => (
                       <div
                         key={upd.id}
-                        className={`p-3.5 sm:p-4 rounded text-white text-sm sm:text-[15px] leading-relaxed shadow-2xs break-words ${
+                        className={`p-3.5 sm:p-4 rounded text-white text-base sm:text-[17px] leading-relaxed shadow-2xs break-words ${
                           upd.variant === 'blue' ? 'bg-[#3498db]' : 'bg-[#00a950]'
                         }`}
                       >
@@ -1935,7 +1933,7 @@ export default function App() {
                 <div className="border border-[#2c3e50] rounded-sm bg-white shadow-xs overflow-hidden">
                   {/* Header Bar */}
                   <div className="bg-[#2c3e50] text-white px-4 py-3 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm sm:text-base font-bold">
+                    <div className="flex items-center gap-2 text-base sm:text-lg font-bold">
                       <HelpCircle className="w-4 h-4 shrink-0" />
                       <h2 id="faq-heading">
                         {lang === 'EN'
@@ -1959,7 +1957,7 @@ export default function App() {
                             onClick={() => toggleFaq(faq.id)}
                             className="w-full px-4 py-3.5 bg-[#f5f7f9] hover:bg-[#edf1f5] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                           >
-                            <span className="text-sm sm:text-[15px] font-bold text-[#2c3e50] break-words">
+                            <span className="text-base sm:text-[17px] font-bold text-[#2c3e50] break-words">
                               {faq.question}
                             </span>
                             {isOpen ? (
@@ -1970,7 +1968,7 @@ export default function App() {
                           </button>
 
                           {isOpen && (
-                            <div className="px-4 py-3.5 bg-white text-sm sm:text-[15px] text-slate-600 leading-relaxed border-t border-slate-200/80 break-words">
+                            <div className="px-4 py-3.5 bg-white text-base sm:text-[17px] text-slate-600 leading-relaxed border-t border-slate-200/80 break-words">
                               {faq.answer}
                             </div>
                           )}
@@ -1986,7 +1984,7 @@ export default function App() {
             {settings.showRecentSection && recentDownloads.length > 0 && (
               <section className="border border-slate-200 rounded-sm bg-white overflow-hidden w-full">
                 <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[#2c3e50]">
+                  <div className="flex items-center gap-2 text-base sm:text-lg font-bold text-[#2c3e50]">
                     <History className="w-4 h-4 text-[#00a950] shrink-0" />
                     <span>
                       {settings.recentSectionTitle === 'Recent Stream Resolutions'
@@ -1994,7 +1992,7 @@ export default function App() {
                         : settings.recentSectionTitle || 'Recent Streams'}
                     </span>
                   </div>
-                  <span className="text-xs text-slate-500 shrink-0">
+                  <span className="text-xs sm:text-sm text-slate-500 shrink-0">
                     Live Multi-CDN Queue
                   </span>
                 </div>
@@ -2002,10 +2000,10 @@ export default function App() {
                   {recentDownloads.slice(0, 4).map((item) => (
                     <div
                       key={item.id}
-                      className="px-4 py-3 flex items-center justify-between gap-3 text-sm hover:bg-slate-50"
+                      className="px-4 py-3 flex items-center justify-between gap-3 text-[15px] sm:text-base hover:bg-slate-50"
                     >
                       <div className="min-w-0 flex items-center gap-2">
-                        <span className="font-bold uppercase text-xs text-[#2c3e50] shrink-0">
+                        <span className="font-bold uppercase text-xs sm:text-sm text-[#2c3e50] shrink-0">
                           {item.platform}
                         </span>
                         <span className="text-slate-300">·</span>
@@ -2014,7 +2012,7 @@ export default function App() {
                         </span>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-xs text-slate-500 font-mono tabular-nums hidden sm:inline">
+                        <span className="text-xs sm:text-sm text-slate-500 font-mono tabular-nums hidden sm:inline">
                           {item.quality} · {item.size}
                         </span>
                         <button
@@ -2023,7 +2021,7 @@ export default function App() {
                             handleResolveUrl(item.url);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
-                          className="text-xs sm:text-sm font-bold text-[#00a950] hover:underline cursor-pointer whitespace-nowrap"
+                          className="text-sm sm:text-[15px] font-bold text-[#00a950] hover:underline cursor-pointer whitespace-nowrap"
                         >
                           Download Again
                         </button>
@@ -2040,9 +2038,9 @@ export default function App() {
       {/* =====================================================================
           FULL-WIDTH FOOTER SECTION
          ===================================================================== */}
-      <footer className="w-full bg-[#f5f7f9] border-t border-[#e4e9ed] py-8 px-4 text-center text-xs sm:text-sm leading-relaxed text-slate-700 mt-auto">
-        <div className="max-w-4xl w-full mx-auto space-y-3">
-          <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[#00a950] font-semibold">
+      <footer className="w-full bg-[#f5f7f9] border-t border-[#e4e9ed] py-8 px-4 text-center text-sm sm:text-base leading-relaxed text-slate-700 mt-auto">
+        <div className="max-w-4xl w-full mx-auto space-y-3.5">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[#00a950] font-semibold">
             <button
               onClick={() => openFullPage('about')}
               className="hover:underline cursor-pointer"
