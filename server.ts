@@ -4493,6 +4493,21 @@ async function startServer() {
       );
     }
 
+    const reqPath = (req?.path || '/').replace(/\/+$/, '') || '/';
+    const robotsContent =
+      reqPath === '/admin' ? 'noindex, nofollow' : 'index, follow, max-snippet:-1';
+    if (/<meta\s+name=["']robots["'][^>]*>/i.test(out)) {
+      out = out.replace(
+        /<meta\s+name=["']robots["'][^>]*>/i,
+        `<meta name="robots" content="${robotsContent}" />`
+      );
+    } else {
+      out = out.replace(
+        /<\/head>/i,
+        `<meta name="robots" content="${robotsContent}" />\n</head>`
+      );
+    }
+
     if (custom?.enableHeaderCode && custom.headerCode?.trim()) {
       out = out.replace(
         /<\/head>/i,

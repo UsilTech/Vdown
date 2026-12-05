@@ -877,6 +877,12 @@ export default function App() {
 
     setMeta('description', currentSeo.description);
     setMeta('keywords', currentSeo.keywords);
+    setMeta(
+      'robots',
+      viewMode === 'admin' || activeModal === 'admin-login'
+        ? 'noindex, nofollow'
+        : 'index, follow, max-snippet:-1'
+    );
     setMeta('og:url', currentSeo.canonicalUrl || window.location.href, true);
     setMeta('og:title', currentSeo.ogTitle || currentSeo.title, true);
     setMeta('og:description', currentSeo.ogDescription || currentSeo.description, true);
@@ -899,7 +905,7 @@ export default function App() {
     } else if (canonicalLink) {
       canonicalLink.remove();
     }
-  }, [selectedPlatformMode, settings.seo]);
+  }, [selectedPlatformMode, settings.seo, viewMode, activeModal]);
 
   const customCodeHydratedRef = useRef(false);
 
