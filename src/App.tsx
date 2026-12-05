@@ -530,8 +530,23 @@ export default function App() {
     null
   );
 
-  // Public bootstrap data from backend (with localStorage persistence fallback)
+  const initialBootstrap = (() => {
+    try {
+      return (window as any).__VDOWN_BOOTSTRAP__ || null;
+    } catch {
+      return null;
+    }
+  })();
+
+  // Public bootstrap data from backend (hydrated immediately from SSR bootstrap + refreshed live)
   const [settings, setSettings] = useState<ExtractorSettings>(() => {
+    if (initialBootstrap?.settings) {
+      return {
+        ...DEFAULT_SETTINGS,
+        ...initialBootstrap.settings,
+        siteName: (initialBootstrap.settings.siteName || 'VDOWN').replace(/\.net$/i, ''),
+      };
+    }
     try {
       const cached = localStorage.getItem('vdown_custom_settings');
       if (cached) {
@@ -545,9 +560,15 @@ export default function App() {
     } catch {}
     return DEFAULT_SETTINGS;
   });
-  const [updates, setUpdates] = useState<UpdateItem[]>([]);
-  const [faqs, setFaqs] = useState<FaqItem[]>([]);
-  const [recentDownloads, setRecentDownloads] = useState<DownloadLog[]>([]);
+  const [updates, setUpdates] = useState<UpdateItem[]>(() =>
+    Array.isArray(initialBootstrap?.updates) ? initialBootstrap.updates : []
+  );
+  const [faqs, setFaqs] = useState<FaqItem[]>(() =>
+    Array.isArray(initialBootstrap?.faqs) ? initialBootstrap.faqs : []
+  );
+  const [recentDownloads, setRecentDownloads] = useState<DownloadLog[]>(() =>
+    Array.isArray(initialBootstrap?.recentDownloads) ? initialBootstrap.recentDownloads : []
+  );
   const [openFaqIds, setOpenFaqIds] = useState<Record<string, boolean>>({});
   const [faqCategoryFilter, setFaqCategoryFilter] = useState<
     'all' | FaqItem['category']
@@ -566,7 +587,10 @@ export default function App() {
 
   const loadBootstrapData = async () => {
     try {
-      const res = await fetch('/api/bootstrap');
+      const res = await fetch(`/api/bootstrap?_=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.settings) {
@@ -635,7 +659,28 @@ export default function App() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const handleFocusRefresh = () => {
+      loadBootstrapData();
+    };
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        loadBootstrapData();
+      }
+    };
+    const handleStorageRefresh = (e: StorageEvent) => {
+      if (e.key === 'vdown_data_updated') {
+        loadBootstrapData();
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    window.addEventListener('storage', handleStorageRefresh);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      window.removeEventListener('storage', handleStorageRefresh);
+    };
   }, []);
 
   // 1. Dynamic SEO & Meta Tags Synchronizer
@@ -1140,6 +1185,7 @@ export default function App() {
     return (
       <AdminDashboard
         onBackToSite={() => {
+          setActiveModal(null);
           setViewMode('public');
           loadBootstrapData();
         }}
@@ -1156,7 +1202,12 @@ export default function App() {
           setVideoUrl(testUrl);
           handleResolveUrl(testUrl);
         }}
-        onDataMutated={loadBootstrapData}
+        onDataMutated={() => {
+          loadBootstrapData();
+          try {
+            localStorage.setItem('vdown_data_updated', String(Date.now()));
+          } catch {}
+        }}
       />
     );
   }

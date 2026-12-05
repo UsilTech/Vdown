@@ -134,7 +134,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const fetchAdminData = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/dashboard');
+      const res = await fetch(`/api/admin/dashboard?_=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
       if (res.ok) {
         const data = await res.json();
         setStats(data.stats);
@@ -214,8 +217,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            dateLabel: newUpdateDate,
-            content: newUpdateContent,
+            dateLabel: newUpdateDate.trim(),
+            content: newUpdateContent.trim(),
             variant: newUpdateVariant,
             iconType: newUpdateIcon,
           }),
@@ -227,14 +230,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           setNewUpdateContent('');
           onDataMutated();
           showNotice('Update announcement modified.');
+        } else {
+          const err = await res.json().catch(() => ({}));
+          showNotice(err.error || 'Failed to save update changes.');
         }
       } else {
         const res = await fetch('/api/admin/updates', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            dateLabel: newUpdateDate,
-            content: newUpdateContent,
+            dateLabel: newUpdateDate.trim(),
+            content: newUpdateContent.trim(),
             variant: newUpdateVariant,
             iconType: newUpdateIcon,
           }),
@@ -245,20 +251,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           setNewUpdateContent('');
           onDataMutated();
           showNotice('New update published to homepage.');
+        } else {
+          const err = await res.json().catch(() => ({}));
+          showNotice(err.error || 'Failed to publish update.');
         }
       }
+    } catch {
+      showNotice('Network error while publishing update.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeleteUpdate = async (id: string) => {
-    const res = await fetch(`/api/admin/updates/${id}`, { method: 'DELETE' });
-    if (res.ok) {
-      const data = await res.json();
-      setUpdates(data.updates);
-      onDataMutated();
-      showNotice('Update entry removed.');
+    try {
+      const res = await fetch(`/api/admin/updates/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        const data = await res.json();
+        setUpdates(data.updates);
+        onDataMutated();
+        showNotice('Update entry removed.');
+      } else {
+        showNotice('Failed to delete update entry.');
+      }
+    } catch {
+      showNotice('Network error while removing update.');
     }
   };
 
@@ -1720,7 +1737,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
           {/* 3. UPDATES BANNER MANAGER TAB */}
           {activeTab === 'updates' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="space-y-4">
+              {settings && !settings.showUpdatesSection && (
+                <div className="bg-amber-50 border border-amber-200 rounded-md p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs text-amber-900 font-medium">
+                    <EyeOff className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      The <strong>Updates Section</strong> is currently hidden on the public homepage.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSaveSettings(undefined, {
+                        ...settings,
+                        showUpdatesSection: true,
+                      })
+                    }
+                    className="px-3 py-1.5 bg-[#00a950] hover:bg-[#008f43] text-white text-xs font-bold rounded cursor-pointer"
+                  >
+                    Show Updates on Public Site
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left Form: Add or Edit Update */}
               <form
                 onSubmit={handleSaveUpdate}
@@ -1867,6 +1907,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
             </div>
           )}
 

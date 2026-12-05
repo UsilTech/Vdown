@@ -754,13 +754,28 @@ function loadDb(): DatabaseSchema {
 }
 
 let db: DatabaseSchema = loadDb();
+let lastDbMtimeMs = fs.existsSync(DB_FILE) ? fs.statSync(DB_FILE).mtimeMs : 0;
+
+function syncDbFromDisk() {
+  try {
+    if (!fs.existsSync(DB_FILE)) return;
+    const mtimeMs = fs.statSync(DB_FILE).mtimeMs;
+    if (mtimeMs > lastDbMtimeMs) {
+      db = loadDb();
+      lastDbMtimeMs = mtimeMs;
+    }
+  } catch {}
+}
 
 function saveDb() {
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
-    fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2), 'utf-8');
+    const tmpFile = `${DB_FILE}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf-8');
+    fs.renameSync(tmpFile, DB_FILE);
+    lastDbMtimeMs = fs.statSync(DB_FILE).mtimeMs;
   } catch (err) {
     console.error('Failed to persist DB:', err);
   }
@@ -3603,6 +3618,10 @@ async function startServer() {
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/bootstrap', (_req, res) => {
+    syncDbFromDisk();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json({
       settings: db.settings,
       updates: db.updates,
@@ -4156,6 +4175,14 @@ async function startServer() {
     });
   });
 
+  app.use('/api/admin', (_req, res, next) => {
+    syncDbFromDisk();
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
   app.get('/api/admin/dashboard', (_req, res) => {
     res.json({
       stats: db.stats,
@@ -4362,6 +4389,7 @@ async function startServer() {
   });
 
   const injectHtmlCustomizations = (html: string, req?: express.Request): string => {
+    syncDbFromDisk();
     let out = html;
     const origin = req ? resolveRequestOrigin(req) : 'https://vdown.one';
     const custom = db.settings?.customCode;
@@ -4369,6 +4397,29 @@ async function startServer() {
 
     // Ensure JSON-LD & default https://vdown.one references point to the active request origin
     out = out.replace(/https:\/\/vdown\.one/g, origin);
+
+    // Embed live bootstrap payload (settings, updates, faqs, recentDownloads) directly in HTML
+    // so public homepage reflects newly published updates immediately on first paint!
+    const bootstrapPayload = {
+      settings: db.settings,
+      updates: db.updates,
+      faqs: db.faqs,
+      recentDownloads: db.logs.slice(0, 8),
+      stats: {
+        totalDownloads: db.stats.totalDownloads,
+        byPlatform: db.stats.byPlatform,
+      },
+    };
+    const safeBootstrapJson = JSON.stringify(bootstrapPayload)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+    out = out.replace(
+      /<\/head>/i,
+      `<script>window.__VDOWN_BOOTSTRAP__=${safeBootstrapJson};</script>\n</head>`
+    );
 
     if (seoHome) {
       const effectiveTitle = seoHome.title || 'VDOWN — Multi-Platform Video Downloader';
