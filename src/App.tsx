@@ -1733,7 +1733,7 @@ export default function App() {
 
               {/* Interactive Platform Switcher Tabs (Facebook / YouTube / TikTok) */}
               {settings.showPlatformTabs && (
-                <div className="mt-5 inline-flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 sm:gap-2 p-1.5 bg-[#e6ecf1] rounded-md max-w-full mx-auto">
+                <div className="mt-5 w-full max-w-2xl mx-auto flex flex-nowrap items-center gap-1 sm:gap-2 p-1 sm:p-1.5 bg-[#e6ecf1] rounded-md">
                   {(
                     [
                       { id: 'facebook', name: 'Facebook', note: '' },
@@ -1745,7 +1745,7 @@ export default function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => handleSelectPlatformMode(tab.id)}
-                      className={`px-2.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[17px] md:text-[19px] transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`flex-auto text-center px-1.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[18px] md:text-[20px] transition-colors cursor-pointer whitespace-nowrap ${
                         selectedPlatformMode === tab.id
                           ? 'bg-[#00a950] text-white shadow-xs'
                           : 'text-[#2c3e50] hover:bg-white/60'
@@ -1753,7 +1753,7 @@ export default function App() {
                     >
                       <span className="font-extrabold sm:font-black tracking-tight">{tab.name}</span>
                       {tab.note && (
-                        <span className="font-normal text-sm sm:text-[15px] md:text-[17px] opacity-90">
+                        <span className="font-normal text-[11.5px] sm:text-[15px] md:text-[17px] opacity-90">
                           {tab.note}
                         </span>
                       )}
