@@ -447,7 +447,7 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
     maxDownloadSizeMb: 1024,
     defaultQuality: '1080p',
     cacheRetentionHours: 24,
-    robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nSitemap: https://vdown.one/sitemap.xml',
+    robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: https://vdown.one/sitemap.xml',
     enableSitemap: true,
   },
   updates: [
@@ -646,7 +646,7 @@ function loadDb(): DatabaseSchema {
             ? INITIAL_DB.settings.disclaimerPageContent
             : parsed.settings.disclaimerPageContent,
         robotsTxtContent: parsed.settings?.robotsTxtContent
-          ? String(parsed.settings.robotsTxtContent).replace(/vdown\.net/gi, 'vdown.one')
+          ? String(parsed.settings.robotsTxtContent).replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, 'https://vdown.one')
           : INITIAL_DB.settings.robotsTxtContent,
         brandColor: parsed.settings?.brandColor || '#00a950',
         sampleLinks:
@@ -659,6 +659,7 @@ function loadDb(): DatabaseSchema {
           homepage: {
             ...INITIAL_DB.settings.seo.homepage,
             ...(parsed.settings?.seo?.homepage || {}),
+            canonicalUrl: '',
             title:
               parsed.settings?.seo?.homepage?.title ===
               'VDOWN – Free YouTube, TikTok & Facebook Video Downloader in HD'
@@ -680,6 +681,7 @@ function loadDb(): DatabaseSchema {
           youtube: {
             ...INITIAL_DB.settings.seo.youtube,
             ...(parsed.settings?.seo?.youtube || {}),
+            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.youtube?.ogImage ||
               parsed.settings.seo.youtube.ogImage === '/favicon.svg'
@@ -689,6 +691,7 @@ function loadDb(): DatabaseSchema {
           tiktok: {
             ...INITIAL_DB.settings.seo.tiktok,
             ...(parsed.settings?.seo?.tiktok || {}),
+            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.tiktok?.ogImage ||
               parsed.settings.seo.tiktok.ogImage === '/favicon.svg'
@@ -698,6 +701,7 @@ function loadDb(): DatabaseSchema {
           facebook: {
             ...INITIAL_DB.settings.seo.facebook,
             ...(parsed.settings?.seo?.facebook || {}),
+            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.facebook?.ogImage ||
               parsed.settings.seo.facebook.ogImage === '/favicon.svg'
@@ -3595,14 +3599,101 @@ async function startServer() {
     ? (/^\d+$/.test(rawPort) ? Number(rawPort) : rawPort)
     : 3000;
 
+  const CANONICAL_ORIGIN = 'https://vdown.one';
+  const CANONICAL_HOST = 'vdown.one';
+
   // Trust reverse proxies (Cloudflare, Nginx, Cloud Run, custom domain load balancers)
-  // so www, https://www, https, and bare custom domains resolve protocol & host accurately
   app.set('trust proxy', true);
 
-  // Universal CORS & Cross-Origin headers so custom domains (with or without www) work seamlessly
+  // Single-hop permanent 301 canonical redirect middleware:
+  // Redirects HTTP, WWW, legacy domain variations, /index.html, and trailing-slash aliases
+  // straight to https://vdown.one in one hop with loop protection and zero interference on APIs/local dev.
+  app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      return next();
+    }
+    if (
+      req.path.startsWith('/api/') ||
+      req.path.startsWith('/@') ||
+      req.path.startsWith('/src/') ||
+      req.path.startsWith('/node_modules/')
+    ) {
+      return next();
+    }
+
+    const rawHost =
+      (String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() ||
+        String(req.get('host') || '')).toLowerCase();
+    const hostname = rawHost.split(':')[0];
+
+    const isLocalOrPreviewHost =
+      !hostname ||
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '0.0.0.0' ||
+      hostname === '::1' ||
+      hostname.endsWith('.run.app') ||
+      hostname.endsWith('.web.app') ||
+      hostname.endsWith('.local') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
+
+    if (isLocalOrPreviewHost) {
+      return next();
+    }
+
+    const xfProto = String(req.headers['x-forwarded-proto'] || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const cfVisitor = String(req.headers['cf-visitor'] || '').toLowerCase();
+    const xfSsl = String(
+      req.headers['x-forwarded-ssl'] || req.headers['front-end-https'] || ''
+    ).toLowerCase();
+    const hasProxyHeaders = Boolean(
+      req.headers['x-forwarded-for'] ||
+        req.headers['x-forwarded-host'] ||
+        req.headers['cf-ray'] ||
+        req.headers['cf-visitor']
+    );
+
+    const isHttps =
+      req.secure ||
+      xfProto === 'https' ||
+      cfVisitor.includes('"https"') ||
+      xfSsl === 'on' ||
+      (hasProxyHeaders && !xfProto);
+
+    // Normalize path in the same hop (prevent chained redirects)
+    const ROUTE_ALIAS_MAP: Record<string, string> = {
+      '/index.html': '/',
+      '/privacy': '/privacy-policy',
+      '/terms': '/terms-of-use',
+      '/howto': '/how-to-use',
+      '/batch': '/batch-downloader',
+    };
+    let cleanPath = req.path.replace(/\/{2,}/g, '/');
+    if (cleanPath.length > 1 && cleanPath.endsWith('/') && !/\.[a-z0-9]+$/i.test(cleanPath)) {
+      cleanPath = cleanPath.replace(/\/+$/, '') || '/';
+    }
+    const lowerClean = cleanPath.toLowerCase();
+    if (ROUTE_ALIAS_MAP[lowerClean]) {
+      cleanPath = ROUTE_ALIAS_MAP[lowerClean];
+    }
+
+    if (hostname !== CANONICAL_HOST || !isHttps || cleanPath !== req.path) {
+      const qIdx = req.originalUrl.indexOf('?');
+      const query = qIdx !== -1 ? req.originalUrl.slice(qIdx) : '';
+      res.redirect(301, `${CANONICAL_ORIGIN}${cleanPath}${query}`);
+      return;
+    }
+
+    next();
+  });
+
+  // CORS headers for canonical domain and media playback/downloads
   app.use((req, res, next) => {
     const reqOrigin = req.headers.origin;
-    res.setHeader('Access-Control-Allow-Origin', reqOrigin || '*');
+    res.setHeader('Access-Control-Allow-Origin', reqOrigin || CANONICAL_ORIGIN);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, Range, Authorization');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -4200,9 +4291,27 @@ async function startServer() {
 
   app.put('/api/admin/settings', (req, res) => {
     const incoming = req.body as Partial<ExtractorSettings>;
+    const nextRobots =
+      typeof incoming.robotsTxtContent === 'string'
+        ? incoming.robotsTxtContent.replace(
+            /https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi,
+            CANONICAL_ORIGIN
+          )
+        : db.settings.robotsTxtContent;
+    const incomingSeo = incoming.seo
+      ? {
+          homepage: { ...db.settings.seo.homepage, ...incoming.seo.homepage, canonicalUrl: '' },
+          youtube: { ...db.settings.seo.youtube, ...incoming.seo.youtube, canonicalUrl: '' },
+          tiktok: { ...db.settings.seo.tiktok, ...incoming.seo.tiktok, canonicalUrl: '' },
+          facebook: { ...db.settings.seo.facebook, ...incoming.seo.facebook, canonicalUrl: '' },
+        }
+      : db.settings.seo;
+
     db.settings = {
       ...db.settings,
       ...incoming,
+      robotsTxtContent: nextRobots,
+      seo: incomingSeo,
     };
     saveDb();
     res.json({ settings: db.settings });
@@ -4343,64 +4452,94 @@ async function startServer() {
     res.json({ stats: db.stats, logs: db.logs });
   });
 
-  const resolveRequestOrigin = (req: express.Request): string => {
-    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    const proto = forwardedProto || req.protocol || 'https';
-    const forwardedHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
-    const host = forwardedHost || req.get('host') || 'vdown.one';
-    return `${proto}://${host}`;
+  const PAGE_SSR_META: Record<string, { title: string; description: string }> = {
+    '/about': {
+      title: 'About Us — VDOWN',
+      description:
+        'Learn about VDOWN, a fast and free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels.',
+    },
+    '/how-to-use': {
+      title: 'How to Use — VDOWN',
+      description:
+        'Step-by-step guide to downloading Facebook videos & Reels, YouTube videos & Shorts, and TikTok clips without watermark on VDOWN.',
+    },
+    '/batch-downloader': {
+      title: 'Batch Downloader — VDOWN',
+      description:
+        'Resolve and download multiple YouTube, TikTok, and Facebook video links at once with VDOWN Batch Downloader.',
+    },
+    '/extension': {
+      title: 'Browser Extension — VDOWN',
+      description:
+        'Download videos in one click from YouTube, TikTok, and Facebook using the VDOWN Browser Extension bookmarklet and URL shortcut.',
+    },
+    '/contact': {
+      title: 'Contact Us — VDOWN',
+      description:
+        'Contact the VDOWN team for support, feedback, or copyright inquiries at info@vdown.one.',
+    },
+    '/privacy-policy': {
+      title: 'Privacy Policy — VDOWN',
+      description:
+        'Read the VDOWN Privacy Policy to understand how we handle technical data, cookies, and user privacy on vdown.one.',
+    },
+    '/terms-of-use': {
+      title: 'Terms of Use — VDOWN',
+      description:
+        'Review the VDOWN Terms of Use governing access to our online video downloading tools on vdown.one.',
+    },
+    '/disclaimer': {
+      title: 'Disclaimer — VDOWN',
+      description:
+        'Read the VDOWN service and copyright disclaimer. VDOWN does not host copyrighted videos on its servers.',
+    },
   };
 
-  app.get('/robots.txt', (req, res) => {
-    const origin = resolveRequestOrigin(req);
+  app.get('/robots.txt', (_req, res) => {
     res.type('text/plain');
     const customRobots = (db.settings.robotsTxtContent || '').replace(
-      /https?:\/\/vdown\.(?:net|one)/gi,
-      origin
+      /https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi,
+      CANONICAL_ORIGIN
     );
     res.send(
       customRobots ||
-        `User-agent: *\nAllow: /\nDisallow: /api/admin/\nSitemap: ${origin}/sitemap.xml`
+        `User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: ${CANONICAL_ORIGIN}/sitemap.xml`
     );
   });
 
-  app.get('/sitemap.xml', (req, res) => {
-    const origin = resolveRequestOrigin(req);
+  app.get('/sitemap.xml', (_req, res) => {
     res.type('application/xml');
+    const urls = [
+      { path: '/', changefreq: 'daily', priority: '1.0' },
+      { path: '/how-to-use', changefreq: 'weekly', priority: '0.9' },
+      { path: '/batch-downloader', changefreq: 'weekly', priority: '0.8' },
+      { path: '/extension', changefreq: 'weekly', priority: '0.8' },
+      { path: '/about', changefreq: 'monthly', priority: '0.7' },
+      { path: '/contact', changefreq: 'monthly', priority: '0.7' },
+      { path: '/privacy-policy', changefreq: 'monthly', priority: '0.6' },
+      { path: '/terms-of-use', changefreq: 'monthly', priority: '0.6' },
+      { path: '/disclaimer', changefreq: 'monthly', priority: '0.5' },
+    ];
+    const itemsXml = urls
+      .map(
+        (u) => `  <url>
+    <loc>${CANONICAL_ORIGIN}${u.path}</loc>
+    <changefreq>${u.changefreq}</changefreq>
+    <priority>${u.priority}</priority>
+  </url>`
+      )
+      .join('\n');
     res.send(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>${origin}/</loc>
-    <changefreq>daily</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>${origin}/#youtube</loc>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>${origin}/#tiktok</loc>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>${origin}/#facebook</loc>
-    <changefreq>daily</changefreq>
-    <priority>0.9</priority>
-  </url>
+${itemsXml}
 </urlset>`);
   });
 
   const injectHtmlCustomizations = (html: string, req?: express.Request): string => {
     syncDbFromDisk();
     let out = html;
-    const origin = req ? resolveRequestOrigin(req) : 'https://vdown.one';
     const custom = db.settings?.customCode;
     const seoHome = db.settings?.seo?.homepage;
-
-    // Ensure JSON-LD & default https://vdown.one references point to the active request origin
-    out = out.replace(/https:\/\/vdown\.one/g, origin);
 
     // Embed live bootstrap payload (settings, updates, faqs, recentDownloads) directly in HTML
     // so public homepage reflects newly published updates immediately on first paint!
@@ -4425,12 +4564,31 @@ async function startServer() {
       `<script>window.__VDOWN_BOOTSTRAP__=${safeBootstrapJson};</script>\n</body>`
     );
 
-    if (seoHome) {
-      const effectiveTitle = seoHome.title || 'VDOWN — Multi-Platform Video Downloader';
+    const rawReqPath = (req?.path || '/').replace(/\/+$/, '') || '/';
+    const canonicalPath = PAGE_SSR_META[rawReqPath] ? rawReqPath : '/';
+    const routeSeoOverride = PAGE_SSR_META[rawReqPath];
+    const canonicalUrl =
+      rawReqPath === '/admin' ? `${CANONICAL_ORIGIN}/admin` : `${CANONICAL_ORIGIN}${canonicalPath}`;
+
+    if (seoHome || routeSeoOverride) {
+      const effectiveTitle =
+        routeSeoOverride?.title || seoHome?.title || 'VDOWN — Multi-Platform Video Downloader';
       const safeTitle = effectiveTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const safeOgTitle = (seoHome.ogTitle || effectiveTitle).replace(/"/g, '&quot;');
-      const safeDesc = (seoHome.description || '').replace(/"/g, '&quot;');
-      const safeOgDesc = (seoHome.ogDescription || seoHome.description || '').replace(/"/g, '&quot;');
+      const safeOgTitle = (
+        routeSeoOverride?.title ||
+        seoHome?.ogTitle ||
+        effectiveTitle
+      ).replace(/"/g, '&quot;');
+      const safeDesc = (routeSeoOverride?.description || seoHome?.description || '').replace(
+        /"/g,
+        '&quot;'
+      );
+      const safeOgDesc = (
+        routeSeoOverride?.description ||
+        seoHome?.ogDescription ||
+        seoHome?.description ||
+        ''
+      ).replace(/"/g, '&quot;');
 
       out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
       out = out.replace(
@@ -4460,12 +4618,12 @@ async function startServer() {
       }
 
       const rawOgImage =
-        !seoHome.ogImage || seoHome.ogImage.endsWith('.svg')
+        !seoHome?.ogImage || seoHome.ogImage.endsWith('.svg')
           ? '/og-image.png'
           : seoHome.ogImage.trim();
       const absOgImage = /^https?:\/\//i.test(rawOgImage)
-        ? rawOgImage
-        : `${origin}${rawOgImage.startsWith('/') ? '' : '/'}${rawOgImage}`;
+        ? rawOgImage.replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, CANONICAL_ORIGIN)
+        : `${CANONICAL_ORIGIN}${rawOgImage.startsWith('/') ? '' : '/'}${rawOgImage}`;
       const safeOgImg = absOgImage.replace(/"/g, '&quot;');
 
       out = out.replace(
@@ -4481,8 +4639,7 @@ async function startServer() {
         `<meta name="twitter:image" content="${safeOgImg}" />`
       );
 
-      const canonical = seoHome.canonicalUrl?.trim() || `${origin}/`;
-      const safeCanonical = canonical.replace(/"/g, '&quot;');
+      const safeCanonical = canonicalUrl.replace(/"/g, '&quot;');
       out = out.replace(
         /<link\s+rel=["']canonical["'][^>]*>/i,
         `<link rel="canonical" href="${safeCanonical}" />`
@@ -4493,7 +4650,7 @@ async function startServer() {
       );
     }
 
-    const reqPath = (req?.path || '/').replace(/\/+$/, '') || '/';
+    const reqPath = rawReqPath;
     const robotsContent =
       reqPath === '/admin' ? 'noindex, nofollow' : 'index, follow, max-snippet:-1';
     if (/<meta\s+name=["']robots["'][^>]*>/i.test(out)) {

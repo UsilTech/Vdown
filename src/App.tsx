@@ -424,7 +424,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
       ogDescription:
         'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
       ogImage: '/og-image.png',
-      canonicalUrl: '',
     },
     youtube: {
       title: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
@@ -436,7 +435,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
       ogDescription:
         'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
       ogImage: '/og-image.png',
-      canonicalUrl: '',
     },
     tiktok: {
       title: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
@@ -448,7 +446,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
       ogDescription:
         'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
       ogImage: '/og-image.png',
-      canonicalUrl: '',
     },
     facebook: {
       title: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
@@ -460,7 +457,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
       ogDescription:
         'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
       ogImage: '/og-image.png',
-      canonicalUrl: '',
     },
   },
 
@@ -488,8 +484,56 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
   maxDownloadSizeMb: 1024,
   defaultQuality: '1080p',
   cacheRetentionHours: 24,
-  robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nSitemap: https://vdown.one/sitemap.xml',
+  robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: https://vdown.one/sitemap.xml',
   enableSitemap: true,
+};
+
+const CANONICAL_ORIGIN = 'https://vdown.one';
+
+const PAGE_CLIENT_META: Record<
+  Exclude<ActiveModalType, null | 'admin-login'>,
+  { title: string; description: string }
+> = {
+  about: {
+    title: 'About Us — VDOWN',
+    description:
+      'Learn about VDOWN, a fast and free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels.',
+  },
+  howto: {
+    title: 'How to Use — VDOWN',
+    description:
+      'Step-by-step guide to downloading Facebook videos & Reels, YouTube videos & Shorts, and TikTok clips without watermark on VDOWN.',
+  },
+  batch: {
+    title: 'Batch Downloader — VDOWN',
+    description:
+      'Resolve and download multiple YouTube, TikTok, and Facebook video links at once with VDOWN Batch Downloader.',
+  },
+  extension: {
+    title: 'Browser Extension — VDOWN',
+    description:
+      'Download videos in one click from YouTube, TikTok, and Facebook using the VDOWN Browser Extension bookmarklet and URL shortcut.',
+  },
+  contact: {
+    title: 'Contact Us — VDOWN',
+    description:
+      'Contact the VDOWN team for support, feedback, or copyright inquiries at info@vdown.one.',
+  },
+  privacy: {
+    title: 'Privacy Policy — VDOWN',
+    description:
+      'Read the VDOWN Privacy Policy to understand how we handle technical data, cookies, and user privacy on vdown.one.',
+  },
+  terms: {
+    title: 'Terms of Use — VDOWN',
+    description:
+      'Review the VDOWN Terms of Use governing access to our online video downloading tools on vdown.one.',
+  },
+  disclaimer: {
+    title: 'Disclaimer — VDOWN',
+    description:
+      'Read the VDOWN service and copyright disclaimer. VDOWN does not host copyrighted videos on its servers.',
+  },
 };
 
 const PAGE_TO_PATH: Record<Exclude<ActiveModalType, null>, string> = {
@@ -842,7 +886,7 @@ export default function App() {
     };
   }, []);
 
-  // 1. Dynamic SEO & Meta Tags Synchronizer
+  // 1. Dynamic SEO & Meta Tags Synchronizer (Canonical domain locked to https://vdown.one)
   useEffect(() => {
     const seoKey =
       selectedPlatformMode === 'all' ? 'homepage' : selectedPlatformMode;
@@ -850,8 +894,18 @@ export default function App() {
       settings.seo?.[seoKey] || settings.seo?.homepage || DEFAULT_SETTINGS.seo.homepage;
     if (!currentSeo) return;
 
-    if (currentSeo.title) {
-      document.title = currentSeo.title;
+    const isAdminRoute = viewMode === 'admin' || activeModal === 'admin-login';
+    const subpageMeta =
+      activeModal && activeModal !== 'admin-login' ? PAGE_CLIENT_META[activeModal] : null;
+    const effectiveTitle = isAdminRoute
+      ? 'Admin Dashboard — VDOWN'
+      : subpageMeta?.title || currentSeo.title;
+    const effectiveDesc = subpageMeta?.description || currentSeo.description;
+    const effectiveOgTitle = subpageMeta?.title || currentSeo.ogTitle || currentSeo.title;
+    const effectiveOgDesc = subpageMeta?.description || currentSeo.ogDescription || currentSeo.description;
+
+    if (effectiveTitle) {
+      document.title = effectiveTitle;
     }
 
     const setMeta = (name: string, content: string, isProperty = false) => {
@@ -872,39 +926,40 @@ export default function App() {
         ? '/og-image.png'
         : currentSeo.ogImage;
     const absImg = /^https?:\/\//i.test(rawImg)
-      ? rawImg
-      : `${window.location.origin}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
+      ? rawImg.replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, CANONICAL_ORIGIN)
+      : `${CANONICAL_ORIGIN}${rawImg.startsWith('/') ? '' : '/'}${rawImg}`;
 
-    setMeta('description', currentSeo.description);
+    const canonicalPath = isAdminRoute
+      ? '/admin'
+      : activeModal
+        ? PAGE_TO_PATH[activeModal] || '/'
+        : '/';
+    const canonicalUrl = `${CANONICAL_ORIGIN}${canonicalPath}`;
+
+    setMeta('description', effectiveDesc);
     setMeta('keywords', currentSeo.keywords);
     setMeta(
       'robots',
-      viewMode === 'admin' || activeModal === 'admin-login'
-        ? 'noindex, nofollow'
-        : 'index, follow, max-snippet:-1'
+      isAdminRoute ? 'noindex, nofollow' : 'index, follow, max-snippet:-1'
     );
-    setMeta('og:url', currentSeo.canonicalUrl || window.location.href, true);
-    setMeta('og:title', currentSeo.ogTitle || currentSeo.title, true);
-    setMeta('og:description', currentSeo.ogDescription || currentSeo.description, true);
+    setMeta('og:url', canonicalUrl, true);
+    setMeta('og:title', effectiveOgTitle, true);
+    setMeta('og:description', effectiveOgDesc, true);
     setMeta('og:image', absImg, true);
     setMeta('og:image:secure_url', absImg, true);
     setMeta('og:type', 'website', true);
     setMeta('twitter:card', 'summary_large_image');
-    setMeta('twitter:title', currentSeo.ogTitle || currentSeo.title);
-    setMeta('twitter:description', currentSeo.ogDescription || currentSeo.description);
+    setMeta('twitter:title', effectiveOgTitle);
+    setMeta('twitter:description', effectiveOgDesc);
     setMeta('twitter:image', absImg);
 
     let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
-    if (currentSeo.canonicalUrl) {
-      if (!canonicalLink) {
-        canonicalLink = document.createElement('link');
-        canonicalLink.setAttribute('rel', 'canonical');
-        document.head.appendChild(canonicalLink);
-      }
-      canonicalLink.setAttribute('href', currentSeo.canonicalUrl);
-    } else if (canonicalLink) {
-      canonicalLink.remove();
+    if (!canonicalLink) {
+      canonicalLink = document.createElement('link');
+      canonicalLink.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalLink);
     }
+    canonicalLink.setAttribute('href', canonicalUrl);
   }, [selectedPlatformMode, settings.seo, viewMode, activeModal]);
 
   const customCodeHydratedRef = useRef(false);
@@ -1455,7 +1510,7 @@ export default function App() {
         <div className="max-w-5xl w-full mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-2 sm:gap-6">
           {/* Brand Lockup (VDOWN) */}
           <a
-            href="/"
+            href="https://vdown.one/"
             onClick={(e) => {
               e.preventDefault();
               closeFullPage(true);
@@ -1490,15 +1545,17 @@ export default function App() {
 
                 {openDropdown === 'howto' && (
                   <div className="absolute right-0 sm:left-0 sm:right-auto mt-2 w-60 max-w-[90vw] bg-white text-slate-800 rounded shadow-lg border border-slate-200 py-1.5 z-40">
-                    <button
-                      onClick={() => {
+                    <a
+                      href="https://vdown.one/how-to-use"
+                      onClick={(e) => {
+                        e.preventDefault();
                         setOpenDropdown(null);
                         openFullPage('howto');
                       }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
+                      className="block w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
                     >
                       Step-by-Step Video Guide
-                    </button>
+                    </a>
                     {sampleLinks.map((smp) => (
                       <button
                         key={smp.id}
@@ -1563,24 +1620,28 @@ export default function App() {
                       FDown — Facebook Reels &amp; Watch
                     </button>
                     <div className="my-1 border-t border-slate-100" />
-                    <button
-                      onClick={() => {
+                    <a
+                      href="https://vdown.one/batch-downloader"
+                      onClick={(e) => {
+                        e.preventDefault();
                         setOpenDropdown(null);
                         openFullPage('batch');
                       }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-semibold text-[#00a950] cursor-pointer"
+                      className="block w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-semibold text-[#00a950] cursor-pointer"
                     >
                       Batch Multi-URL Downloader
-                    </button>
-                    <button
-                      onClick={() => {
+                    </a>
+                    <a
+                      href="https://vdown.one/extension"
+                      onClick={(e) => {
+                        e.preventDefault();
                         setOpenDropdown(null);
                         openFullPage('extension');
                       }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
+                      className="block w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
                     >
                       Browser Extension
-                    </button>
+                    </a>
                   </div>
                 )}
               </div>
@@ -1748,12 +1809,12 @@ export default function App() {
                       className={`flex-auto text-center px-1.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[18px] md:text-[20px] transition-colors cursor-pointer whitespace-nowrap ${
                         selectedPlatformMode === tab.id
                           ? 'bg-[#00a950] text-white shadow-xs'
-                          : 'text-[#2c3e50] hover:bg-white/60'
+                          : 'text-[#1a252f] hover:bg-white/60'
                       }`}
                     >
-                      <span className="font-extrabold sm:font-black tracking-tight">{tab.name}</span>
+                      <span className="font-black tracking-tight">{tab.name}</span>
                       {tab.note && (
-                        <span className="font-normal text-[11.5px] sm:text-[15px] md:text-[17px] opacity-90">
+                        <span className="font-semibold text-[11.5px] sm:text-[15px] md:text-[17px] opacity-90">
                           {tab.note}
                         </span>
                       )}
@@ -2077,40 +2138,60 @@ export default function App() {
       <footer className="w-full bg-[#f5f7f9] border-t border-[#e4e9ed] py-8 px-4 text-center text-sm sm:text-base leading-relaxed text-slate-700 mt-auto">
         <div className="max-w-4xl w-full mx-auto space-y-3.5">
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[#00a950] font-semibold">
-            <button
-              onClick={() => openFullPage('about')}
+            <a
+              href="https://vdown.one/about"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('about');
+              }}
               className="hover:underline cursor-pointer"
             >
               About Us
-            </button>
+            </a>
             <span className="text-slate-400">|</span>
-            <button
-              onClick={() => openFullPage('contact')}
+            <a
+              href="https://vdown.one/contact"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('contact');
+              }}
               className="hover:underline cursor-pointer"
             >
               Contact Us
-            </button>
+            </a>
             <span className="text-slate-400">|</span>
-            <button
-              onClick={() => openFullPage('privacy')}
+            <a
+              href="https://vdown.one/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('privacy');
+              }}
               className="hover:underline cursor-pointer"
             >
               Privacy Policy
-            </button>
+            </a>
             <span className="text-slate-400">|</span>
-            <button
-              onClick={() => openFullPage('terms')}
+            <a
+              href="https://vdown.one/terms-of-use"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('terms');
+              }}
               className="hover:underline cursor-pointer"
             >
               Terms of Use
-            </button>
+            </a>
             <span className="text-slate-400">|</span>
-            <button
-              onClick={() => openFullPage('howto')}
+            <a
+              href="https://vdown.one/how-to-use"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('howto');
+              }}
               className="hover:underline cursor-pointer"
             >
               How to Download Videos
-            </button>
+            </a>
           </div>
 
           <p className="text-slate-600 break-words">
@@ -2121,12 +2202,16 @@ export default function App() {
           <p className="font-bold text-[#2c3e50] break-words">
             {settings.footerDisclaimerLine2 ||
               `${cleanBrandName} is a Social Media Services website and is not associated by any means to Google LLC, ByteDance Ltd., or Meta Platforms, Inc.`}{' '}
-            <button
-              onClick={() => openFullPage('disclaimer')}
+            <a
+              href="https://vdown.one/disclaimer"
+              onClick={(e) => {
+                e.preventDefault();
+                openFullPage('disclaimer');
+              }}
               className="text-[#00a950] hover:underline font-bold cursor-pointer"
             >
               Read the full Disclaimer
-            </button>
+            </a>
             .
           </p>
         </div>
@@ -2162,7 +2247,7 @@ export default function App() {
           <p className="text-[15px] sm:text-base text-slate-800 leading-relaxed mb-4">
             We use cookies to improve your browsing experience and understand how visitors use our website.{' '}
             <a
-              href="/privacy-policy"
+              href="https://vdown.one/privacy-policy"
               onClick={(e) => {
                 e.preventDefault();
                 openFullPage('privacy');

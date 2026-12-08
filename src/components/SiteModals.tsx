@@ -735,12 +735,12 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 </p>
                 <div className="flex items-center gap-2.5 pt-1 min-w-0">
                   <code className="flex-1 min-w-0 p-2.5 bg-slate-900 text-[#00a950] text-xs sm:text-sm rounded font-mono truncate">
-                    {`javascript:window.location.href='${window.location.origin}/?url='+encodeURIComponent(window.location.href);`}
+                    {`javascript:window.location.href='https://vdown.one/?url='+encodeURIComponent(window.location.href);`}
                   </code>
                   <button
                     onClick={() => {
                       navigator.clipboard?.writeText(
-                        `javascript:window.location.href='${window.location.origin}/?url='+encodeURIComponent(window.location.href);`
+                        `javascript:window.location.href='https://vdown.one/?url='+encodeURIComponent(window.location.href);`
                       );
                       setCopiedBookmarklet(true);
                       setTimeout(() => setCopiedBookmarklet(false), 2500);

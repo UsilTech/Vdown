@@ -440,7 +440,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogDescription:
           'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       youtube: {
         title: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
@@ -452,7 +451,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogDescription:
           'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       tiktok: {
         title: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
@@ -464,7 +462,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogDescription:
           'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       facebook: {
         title: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
@@ -476,7 +473,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         ogDescription:
           'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
     };
 
@@ -2276,7 +2272,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <span>Search Engine Optimization (SEO) &amp; Social Meta Tags</span>
                     </h2>
                     <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                      Control page titles, meta descriptions, keywords, OpenGraph share cards, and canonical links for Homepage and individual platform downloaders.
+                      Control page titles, meta descriptions, keywords, and OpenGraph share cards for Homepage and platform views. All canonical URLs, sitemap entries, and robots directives are locked to <span className="font-mono font-semibold text-emerald-700">https://vdown.one</span>.
                     </p>
                   </div>
                   <button
@@ -2333,7 +2329,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     ogTitle: '',
                     ogDescription: '',
                     ogImage: '',
-                    canonicalUrl: '',
                   };
 
                 const updateCurrentMeta = (field: keyof SeoPageMeta, value: string) => {
@@ -2351,10 +2346,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                 const titleLength = currentMeta.title?.length || 0;
                 const descLength = currentMeta.description?.length || 0;
-                const platformUrl =
-                  activeSeoPlatform === 'homepage'
-                    ? 'https://vdown.one'
-                    : `https://vdown.one/#${activeSeoPlatform}`;
 
                 return (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -2457,20 +2448,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         />
                       </div>
 
-                      {/* 5. Canonical URL */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Canonical URL (&lt;link rel="canonical"&gt;)
-                        </label>
-                        <input
-                          type="text"
-                          value={currentMeta.canonicalUrl || ''}
-                          onChange={(e) => updateCurrentMeta('canonicalUrl', e.target.value)}
-                          placeholder={`Leave blank to automatically use ${platformUrl}`}
-                          className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded focus:outline-none focus:border-[#00a950]"
-                        />
-                      </div>
-
                       <div className="pt-2 flex justify-end">
                         <button
                           type="button"
@@ -2499,9 +2476,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <div className="bg-slate-50 p-3.5 rounded border border-slate-100 space-y-1">
                           <div className="text-[12px] text-slate-600 flex items-center gap-1 truncate font-mono">
                             <span className="text-emerald-700 font-semibold">https://vdown.one</span>
-                            {activeSeoPlatform !== 'homepage' && (
-                              <span className="text-slate-400"> › #{activeSeoPlatform}</span>
-                            )}
                           </div>
                           <div className="text-base text-[#1a0dab] font-medium leading-snug line-clamp-2 hover:underline cursor-pointer">
                             {currentMeta.title || 'VDOWN – Video Downloader Online'}
