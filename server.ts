@@ -3645,23 +3645,47 @@ async function startServer() {
       .split(',')[0]
       .trim()
       .toLowerCase();
+    const xfScheme = String(
+      req.headers['x-forwarded-scheme'] || req.headers['x-url-scheme'] || ''
+    )
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const forwardedHeader = String(req.headers['forwarded'] || '').toLowerCase();
     const cfVisitor = String(req.headers['cf-visitor'] || '').toLowerCase();
     const xfSsl = String(
       req.headers['x-forwarded-ssl'] || req.headers['front-end-https'] || ''
     ).toLowerCase();
+    const isCpanelPassenger = Boolean(
+      process.env.LSNODE_SOCKET ||
+        process.env.PASSENGER_BASE_URI ||
+        process.env.PASSENGER_APP_ENV
+    );
     const hasProxyHeaders = Boolean(
-      req.headers['x-forwarded-for'] ||
+      isCpanelPassenger ||
+        req.headers['x-forwarded-for'] ||
         req.headers['x-forwarded-host'] ||
+        req.headers['x-forwarded-server'] ||
+        req.headers['x-real-ip'] ||
         req.headers['cf-ray'] ||
         req.headers['cf-visitor']
     );
 
+    const isExplicitHttp =
+      xfProto === 'http' ||
+      xfScheme === 'http' ||
+      xfSsl === 'off' ||
+      cfVisitor.includes('"http"') ||
+      /\bproto=http\b/.test(forwardedHeader);
+
     const isHttps =
       req.secure ||
       xfProto === 'https' ||
+      xfScheme === 'https' ||
       cfVisitor.includes('"https"') ||
+      /\bproto=https\b/.test(forwardedHeader) ||
       xfSsl === 'on' ||
-      (hasProxyHeaders && !xfProto);
+      (hasProxyHeaders && !isExplicitHttp);
 
     // Normalize path in the same hop (prevent chained redirects)
     const ROUTE_ALIAS_MAP: Record<string, string> = {
@@ -3671,6 +3695,17 @@ async function startServer() {
       '/howto': '/how-to-use',
       '/batch': '/batch-downloader',
     };
+    const CANONICAL_PAGE_ROUTES = new Set([
+      '/about',
+      '/how-to-use',
+      '/batch-downloader',
+      '/extension',
+      '/contact',
+      '/privacy-policy',
+      '/terms-of-use',
+      '/disclaimer',
+      '/admin',
+    ]);
     let cleanPath = req.path.replace(/\/{2,}/g, '/');
     if (cleanPath.length > 1 && cleanPath.endsWith('/') && !/\.[a-z0-9]+$/i.test(cleanPath)) {
       cleanPath = cleanPath.replace(/\/+$/, '') || '/';
@@ -3678,6 +3713,8 @@ async function startServer() {
     const lowerClean = cleanPath.toLowerCase();
     if (ROUTE_ALIAS_MAP[lowerClean]) {
       cleanPath = ROUTE_ALIAS_MAP[lowerClean];
+    } else if (CANONICAL_PAGE_ROUTES.has(lowerClean) || lowerClean === '/sitemap.xml' || lowerClean === '/robots.txt') {
+      cleanPath = lowerClean;
     }
 
     if (hostname !== CANONICAL_HOST || !isHttps || cleanPath !== req.path) {
@@ -4496,7 +4533,10 @@ async function startServer() {
   };
 
   app.get('/robots.txt', (_req, res) => {
-    res.type('text/plain');
+    res.status(200).set({
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    });
     const customRobots = (db.settings.robotsTxtContent || '').replace(
       /https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi,
       CANONICAL_ORIGIN
@@ -4508,7 +4548,10 @@ async function startServer() {
   });
 
   app.get('/sitemap.xml', (_req, res) => {
-    res.type('application/xml');
+    res.status(200).set({
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    });
     const urls = [
       { path: '/', changefreq: 'daily', priority: '1.0' },
       { path: '/how-to-use', changefreq: 'weekly', priority: '0.9' },
@@ -4564,91 +4607,99 @@ ${itemsXml}
       `<script>window.__VDOWN_BOOTSTRAP__=${safeBootstrapJson};</script>\n</body>`
     );
 
-    const rawReqPath = (req?.path || '/').replace(/\/+$/, '') || '/';
+    const rawReqPath = ((req?.path || '/').replace(/\/+$/, '') || '/').toLowerCase();
     const canonicalPath = PAGE_SSR_META[rawReqPath] ? rawReqPath : '/';
     const routeSeoOverride = PAGE_SSR_META[rawReqPath];
     const canonicalUrl =
       rawReqPath === '/admin' ? `${CANONICAL_ORIGIN}/admin` : `${CANONICAL_ORIGIN}${canonicalPath}`;
 
-    if (seoHome || routeSeoOverride) {
-      const effectiveTitle =
-        routeSeoOverride?.title || seoHome?.title || 'VDOWN — Multi-Platform Video Downloader';
-      const safeTitle = effectiveTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      const safeOgTitle = (
-        routeSeoOverride?.title ||
-        seoHome?.ogTitle ||
-        effectiveTitle
-      ).replace(/"/g, '&quot;');
-      const safeDesc = (routeSeoOverride?.description || seoHome?.description || '').replace(
-        /"/g,
-        '&quot;'
-      );
-      const safeOgDesc = (
-        routeSeoOverride?.description ||
-        seoHome?.ogDescription ||
-        seoHome?.description ||
-        ''
-      ).replace(/"/g, '&quot;');
-
-      out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
-      out = out.replace(
-        /<meta\s+property=["']og:title["'][^>]*>/i,
-        `<meta property="og:title" content="${safeOgTitle}" />`
-      );
-      out = out.replace(
-        /<meta\s+name=["']twitter:title["'][^>]*>/i,
-        `<meta name="twitter:title" content="${safeOgTitle}" />`
-      );
-
-      if (safeDesc) {
-        out = out.replace(
-          /<meta\s+name=["']description["'][^>]*>/i,
-          `<meta name="description" content="${safeDesc}" />`
-        );
+    const replaceOrInsertTag = (regex: RegExp, replacementTag: string) => {
+      if (regex.test(out)) {
+        out = out.replace(regex, replacementTag);
+      } else {
+        out = out.replace(/<\/head>/i, `${replacementTag}\n</head>`);
       }
-      if (safeOgDesc) {
-        out = out.replace(
-          /<meta\s+property=["']og:description["'][^>]*>/i,
-          `<meta property="og:description" content="${safeOgDesc}" />`
-        );
-        out = out.replace(
-          /<meta\s+name=["']twitter:description["'][^>]*>/i,
-          `<meta name="twitter:description" content="${safeOgDesc}" />`
-        );
-      }
+    };
 
-      const rawOgImage =
-        !seoHome?.ogImage || seoHome.ogImage.endsWith('.svg')
-          ? '/og-image.png'
-          : seoHome.ogImage.trim();
-      const absOgImage = /^https?:\/\//i.test(rawOgImage)
-        ? rawOgImage.replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, CANONICAL_ORIGIN)
-        : `${CANONICAL_ORIGIN}${rawOgImage.startsWith('/') ? '' : '/'}${rawOgImage}`;
-      const safeOgImg = absOgImage.replace(/"/g, '&quot;');
+    const effectiveTitle =
+      rawReqPath === '/admin'
+        ? 'Admin Dashboard — VDOWN'
+        : routeSeoOverride?.title || seoHome?.title || 'VDOWN — Multi-Platform Video Downloader';
+    const safeTitle = effectiveTitle.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeOgTitle = (
+      routeSeoOverride?.title ||
+      seoHome?.ogTitle ||
+      effectiveTitle
+    ).replace(/"/g, '&quot;');
+    const safeDesc = (routeSeoOverride?.description || seoHome?.description || '').replace(
+      /"/g,
+      '&quot;'
+    );
+    const safeOgDesc = (
+      routeSeoOverride?.description ||
+      seoHome?.ogDescription ||
+      seoHome?.description ||
+      ''
+    ).replace(/"/g, '&quot;');
 
-      out = out.replace(
-        /<meta\s+property=["']og:image["'][^>]*>/i,
-        `<meta property="og:image" content="${safeOgImg}" />`
-      );
-      out = out.replace(
-        /<meta\s+property=["']og:image:secure_url["'][^>]*>/i,
-        `<meta property="og:image:secure_url" content="${safeOgImg}" />`
-      );
-      out = out.replace(
-        /<meta\s+name=["']twitter:image["'][^>]*>/i,
-        `<meta name="twitter:image" content="${safeOgImg}" />`
-      );
+    out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bproperty=(?:"og:title"|'og:title'|og:title)[^>]*>/i,
+      `<meta property="og:title" content="${safeOgTitle}" />`
+    );
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bname=(?:"twitter:title"|'twitter:title'|twitter:title)[^>]*>/i,
+      `<meta name="twitter:title" content="${safeOgTitle}" />`
+    );
 
-      const safeCanonical = canonicalUrl.replace(/"/g, '&quot;');
-      out = out.replace(
-        /<link\s+rel=["']canonical["'][^>]*>/i,
-        `<link rel="canonical" href="${safeCanonical}" />`
-      );
-      out = out.replace(
-        /<meta\s+property=["']og:url["'][^>]*>/i,
-        `<meta property="og:url" content="${safeCanonical}" />`
+    if (safeDesc) {
+      replaceOrInsertTag(
+        /<meta\b[^>]*\bname=(?:"description"|'description'|description)[^>]*>/i,
+        `<meta name="description" content="${safeDesc}" />`
       );
     }
+    if (safeOgDesc) {
+      replaceOrInsertTag(
+        /<meta\b[^>]*\bproperty=(?:"og:description"|'og:description'|og:description)[^>]*>/i,
+        `<meta property="og:description" content="${safeOgDesc}" />`
+      );
+      replaceOrInsertTag(
+        /<meta\b[^>]*\bname=(?:"twitter:description"|'twitter:description'|twitter:description)[^>]*>/i,
+        `<meta name="twitter:description" content="${safeOgDesc}" />`
+      );
+    }
+
+    const rawOgImage =
+      !seoHome?.ogImage || seoHome.ogImage.endsWith('.svg')
+        ? '/og-image.png'
+        : seoHome.ogImage.trim();
+    const absOgImage = /^https?:\/\//i.test(rawOgImage)
+      ? rawOgImage.replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, CANONICAL_ORIGIN)
+      : `${CANONICAL_ORIGIN}${rawOgImage.startsWith('/') ? '' : '/'}${rawOgImage}`;
+    const safeOgImg = absOgImage.replace(/"/g, '&quot;');
+
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bproperty=(?:"og:image"|'og:image'|og:image)[^>]*>/i,
+      `<meta property="og:image" content="${safeOgImg}" />`
+    );
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bproperty=(?:"og:image:secure_url"|'og:image:secure_url'|og:image:secure_url)[^>]*>/i,
+      `<meta property="og:image:secure_url" content="${safeOgImg}" />`
+    );
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bname=(?:"twitter:image"|'twitter:image'|twitter:image)[^>]*>/i,
+      `<meta name="twitter:image" content="${safeOgImg}" />`
+    );
+
+    const safeCanonical = canonicalUrl.replace(/"/g, '&quot;');
+    replaceOrInsertTag(
+      /<link\b[^>]*\brel=(?:"canonical"|'canonical'|canonical)[^>]*>/i,
+      `<link rel="canonical" href="${safeCanonical}" />`
+    );
+    replaceOrInsertTag(
+      /<meta\b[^>]*\bproperty=(?:"og:url"|'og:url'|og:url)[^>]*>/i,
+      `<meta property="og:url" content="${safeCanonical}" />`
+    );
 
     const reqPath = rawReqPath;
     const robotsContent =
