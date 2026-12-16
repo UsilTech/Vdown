@@ -3621,9 +3621,14 @@ async function startServer() {
       return next();
     }
 
-    const rawHost =
-      (String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() ||
-        String(req.get('host') || '')).toLowerCase();
+    const forwardedHostMatch = String(req.headers['forwarded'] || '').match(/\bhost=([^;,\s]+)/i);
+    const rawHost = (
+      String(req.headers['x-original-host'] || '').split(',')[0].trim() ||
+      String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() ||
+      String(req.headers['x-host'] || '').split(',')[0].trim() ||
+      (forwardedHostMatch ? forwardedHostMatch[1].replace(/^"|"$/g, '').trim() : '') ||
+      String(req.get('host') || '')
+    ).toLowerCase();
     const hostname = rawHost.split(':')[0];
 
     const isLocalOrPreviewHost =
@@ -4701,9 +4706,88 @@ ${itemsXml}
       `<meta property="og:url" content="${safeCanonical}" />`
     );
 
+    const escapeHtmlText = (str: string) =>
+      String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const mdToSafeParagraphs = (md: string, maxChars = 1800) =>
+      String(md || '')
+        .replace(/##+\s+/g, '')
+        .replace(/\*\*([^*]+)\*\*/g, '$1')
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .join('\n\n')
+        .slice(0, maxChars)
+        .split(/\n{2,}/)
+        .map((p) => `<p class="mb-3 text-slate-700 leading-relaxed">${escapeHtmlText(p)}</p>`)
+        .join('\n');
+
+    const buildSsrRootMarkup = (routePath: string): string => {
+      if (routePath === '/admin') {
+        return '<main class="max-w-3xl mx-auto px-4 py-10"><h1>Admin Dashboard — VDOWN</h1></main>';
+      }
+      let heading = db.settings?.heroAllTitle || 'YouTube, TikTok & Facebook Video Downloader';
+      let bodyHtml = `<p class="mb-4 text-slate-700">${escapeHtmlText(
+        safeDesc ||
+          'Download YouTube videos, TikTok clips without watermark, and Facebook Watch & Reels online in HD MP4 and MP3.'
+      )}</p>`;
+
+      if (routePath === '/about') {
+        heading = 'About Us — VDOWN';
+        bodyHtml = mdToSafeParagraphs(db.settings?.aboutPageContent || '');
+      } else if (routePath === '/privacy-policy') {
+        heading = 'Privacy Policy — VDOWN';
+        bodyHtml = mdToSafeParagraphs(db.settings?.privacyPageContent || '');
+      } else if (routePath === '/terms-of-use') {
+        heading = 'Terms of Use — VDOWN';
+        bodyHtml = mdToSafeParagraphs(db.settings?.termsPageContent || '');
+      } else if (routePath === '/disclaimer') {
+        heading = 'Disclaimer — VDOWN';
+        bodyHtml = mdToSafeParagraphs(db.settings?.disclaimerPageContent || '');
+      } else if (routePath === '/how-to-use') {
+        heading = 'How to Download Videos with VDOWN';
+        bodyHtml =
+          '<p class="mb-3 text-slate-700">Step 1: Copy any public YouTube, TikTok, or Facebook video URL. Step 2: Paste the link into the VDOWN downloader input box and press Download. Step 3: Preview the video and save it in HD MP4 or 320kbps MP3.</p>';
+      } else if (routePath === '/batch-downloader') {
+        heading = 'Batch Video Downloader — VDOWN';
+        bodyHtml =
+          '<p class="mb-3 text-slate-700">Queue multiple YouTube, TikTok, and Facebook video links at once and resolve downloadable HD MP4 and MP3 streams in a single batch workflow.</p>';
+      } else if (routePath === '/extension') {
+        heading = 'Browser Extension & Quick Bookmarklet — VDOWN';
+        bodyHtml =
+          '<p class="mb-3 text-slate-700">Save videos in one click directly from YouTube, TikTok, or Facebook using the VDOWN Browser Extension bookmarklet and direct URL shortcut.</p>';
+      } else if (routePath === '/contact') {
+        heading = 'Contact Us — VDOWN';
+        bodyHtml =
+          '<p class="mb-3 text-slate-700">Need help, want to report an issue, or send a copyright notice? Contact the VDOWN team at info@vdown.one or via the contact form on vdown.one.</p>';
+      }
+
+      const navLinks = [
+        { href: `${CANONICAL_ORIGIN}/`, label: 'Home' },
+        { href: `${CANONICAL_ORIGIN}/how-to-use`, label: 'How to Use' },
+        { href: `${CANONICAL_ORIGIN}/batch-downloader`, label: 'Batch Downloader' },
+        { href: `${CANONICAL_ORIGIN}/extension`, label: 'Extension' },
+        { href: `${CANONICAL_ORIGIN}/about`, label: 'About Us' },
+        { href: `${CANONICAL_ORIGIN}/contact`, label: 'Contact Us' },
+        { href: `${CANONICAL_ORIGIN}/privacy-policy`, label: 'Privacy Policy' },
+        { href: `${CANONICAL_ORIGIN}/terms-of-use`, label: 'Terms of Use' },
+        { href: `${CANONICAL_ORIGIN}/disclaimer`, label: 'Disclaimer' },
+      ]
+        .map((l) => `<a href="${l.href}" class="text-slate-600 hover:text-emerald-700">${l.label}</a>`)
+        .join(' · ');
+
+      return `<main class="max-w-4xl mx-auto px-4 py-8 text-slate-800"><header class="mb-6"><a href="${CANONICAL_ORIGIN}/" class="font-bold text-xl text-emerald-700">VDOWN</a></header><article><h1 class="text-2xl font-bold mb-4">${escapeHtmlText(heading)}</h1>${bodyHtml}</article><footer class="mt-8 pt-4 border-t border-slate-200 text-xs flex flex-wrap gap-2">${navLinks}</footer></main>`;
+    };
+
     const reqPath = rawReqPath;
+    const isKnownRoute =
+      reqPath === '/' || reqPath === '/admin' || Boolean(PAGE_SSR_META[reqPath]);
     const robotsContent =
-      reqPath === '/admin' ? 'noindex, nofollow' : 'index, follow, max-snippet:-1';
+      reqPath === '/admin' || !isKnownRoute ? 'noindex, nofollow' : 'index, follow, max-snippet:-1';
     if (/<meta\s+name=["']robots["'][^>]*>/i.test(out)) {
       out = out.replace(
         /<meta\s+name=["']robots["'][^>]*>/i,
@@ -4713,6 +4797,15 @@ ${itemsXml}
       out = out.replace(
         /<\/head>/i,
         `<meta name="robots" content="${robotsContent}" />\n</head>`
+      );
+    }
+
+    if (!isKnownRoute) {
+      out = out.replace(/<link\b[^>]*\brel=(?:"canonical"|'canonical'|canonical)[^>]*>/gi, '');
+    } else {
+      out = out.replace(
+        /<div\s+id=["']root["']\s*><\/div>/i,
+        `<div id="root">${buildSsrRootMarkup(reqPath)}</div>`
       );
     }
 
@@ -4738,6 +4831,30 @@ ${itemsXml}
     }
 
     return out;
+  };
+
+  const applyCanonicalResponseHeaders = (req: express.Request, res: express.Response) => {
+    const rawReqPath = ((req.path || '/').replace(/\/+$/, '') || '/').toLowerCase();
+    const isKnownRoute =
+      rawReqPath === '/' || rawReqPath === '/admin' || Boolean(PAGE_SSR_META[rawReqPath]);
+    if (isKnownRoute) {
+      const canonicalPath =
+        rawReqPath === '/admin'
+          ? '/admin'
+          : PAGE_SSR_META[rawReqPath]
+            ? rawReqPath
+            : '/';
+      res.setHeader('Link', `<${CANONICAL_ORIGIN}${canonicalPath}>; rel="canonical"`);
+    }
+    const reqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
+    if (reqHost === CANONICAL_HOST) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    return isKnownRoute;
   };
 
   const distPath = path.join(__dirname, 'dist');
@@ -4771,9 +4888,10 @@ ${itemsXml}
       try {
         const template = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf-8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        const isKnownRoute = applyCanonicalResponseHeaders(req, res);
         res
-          .status(200)
-          .set({ 'Content-Type': 'text/html', 'Cache-Control': 'no-cache' })
+          .status(isKnownRoute ? 200 : 404)
+          .set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' })
           .send(injectHtmlCustomizations(transformed, req));
       } catch (e) {
         next(e);
@@ -4784,11 +4902,16 @@ ${itemsXml}
   } else {
     app.use(express.static(distPath, { index: false }));
     app.get('*', (req, res) => {
+      if (req.path !== '/' && req.path !== '/index.html' && /\.[a-z0-9]+$/i.test(req.path)) {
+        res.status(404).type('text/plain').send('Not Found');
+        return;
+      }
       const indexFile = path.join(distPath, 'index.html');
       try {
         const rawHtml = fs.readFileSync(indexFile, 'utf-8');
+        const isKnownRoute = applyCanonicalResponseHeaders(req, res);
         res
-          .status(200)
+          .status(isKnownRoute ? 200 : 404)
           .set({
             'Content-Type': 'text/html; charset=utf-8',
             'Cache-Control': 'no-store, no-cache, must-revalidate',

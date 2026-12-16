@@ -894,7 +894,15 @@ export default function App() {
       settings.seo?.[seoKey] || settings.seo?.homepage || DEFAULT_SETTINGS.seo.homepage;
     if (!currentSeo) return;
 
+    const rawClientPath = (
+      typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/'
+    ).toLowerCase();
     const isAdminRoute = viewMode === 'admin' || activeModal === 'admin-login';
+    const isKnownClientRoute =
+      isAdminRoute ||
+      rawClientPath === '/' ||
+      Boolean(activeModal) ||
+      Boolean(PATH_TO_PAGE[rawClientPath]);
     const subpageMeta =
       activeModal && activeModal !== 'admin-login' ? PAGE_CLIENT_META[activeModal] : null;
     const effectiveTitle = isAdminRoute
@@ -940,7 +948,7 @@ export default function App() {
     setMeta('keywords', currentSeo.keywords);
     setMeta(
       'robots',
-      isAdminRoute ? 'noindex, nofollow' : 'index, follow, max-snippet:-1'
+      isAdminRoute || !isKnownClientRoute ? 'noindex, nofollow' : 'index, follow, max-snippet:-1'
     );
     setMeta('og:url', canonicalUrl, true);
     setMeta('og:title', effectiveOgTitle, true);
@@ -954,6 +962,10 @@ export default function App() {
     setMeta('twitter:image', absImg);
 
     let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!isKnownClientRoute) {
+      if (canonicalLink) canonicalLink.remove();
+      return;
+    }
     if (!canonicalLink) {
       canonicalLink = document.createElement('link');
       canonicalLink.setAttribute('rel', 'canonical');
