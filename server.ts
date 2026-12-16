@@ -4805,7 +4805,7 @@ ${itemsXml}
     } else {
       out = out.replace(
         /<div\s+id=["']root["']\s*><\/div>/i,
-        `<div id="root">${buildSsrRootMarkup(reqPath)}</div>`
+        `<div id="root"></div>\n<noscript>${buildSsrRootMarkup(reqPath)}</noscript>`
       );
     }
 
