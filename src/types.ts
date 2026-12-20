@@ -95,7 +95,6 @@ export interface SeoPageMeta {
   ogTitle?: string;
   ogDescription?: string;
   ogImage?: string;
-  canonicalUrl?: string;
 }
 
 export interface SeoSettings {

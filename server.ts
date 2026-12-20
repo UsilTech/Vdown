@@ -383,7 +383,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
         ogDescription:
           'Fast, free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels in HD MP4 & MP3.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       youtube: {
         title: 'YouTube Video & Shorts Downloader in 1080p HD & MP3 – VDOWN',
@@ -395,7 +394,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
         ogDescription:
           'Extract and save YouTube videos and Shorts in crystal-clear HD MP4 or 320kbps MP3 audio.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       tiktok: {
         title: 'TikTok Video Downloader Without Watermark in HD – VDOWN',
@@ -407,7 +405,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
         ogDescription:
           'Download clean TikTok videos with zero watermark in crisp HD MP4 and extract original TikTok sounds.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
       facebook: {
         title: 'Facebook Video Downloader – Save FB Watch & Reels in 1080p HD – VDOWN',
@@ -419,7 +416,6 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
         ogDescription:
           'Fast online downloader for Facebook Watch videos and Reels in high-definition MP4 format with audio.',
         ogImage: '/og-image.png',
-        canonicalUrl: '',
       },
     },
 
@@ -645,9 +641,7 @@ function loadDb(): DatabaseSchema {
           parsed.settings.disclaimerPageContent.startsWith('## Service & Copyright Disclaimer')
             ? INITIAL_DB.settings.disclaimerPageContent
             : parsed.settings.disclaimerPageContent,
-        robotsTxtContent: parsed.settings?.robotsTxtContent
-          ? String(parsed.settings.robotsTxtContent).replace(/https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi, 'https://vdown.one')
-          : INITIAL_DB.settings.robotsTxtContent,
+        robotsTxtContent: INITIAL_DB.settings.robotsTxtContent,
         brandColor: parsed.settings?.brandColor || '#00a950',
         sampleLinks:
           Array.isArray(parsed.settings?.sampleLinks) && parsed.settings.sampleLinks.length > 0
@@ -659,7 +653,6 @@ function loadDb(): DatabaseSchema {
           homepage: {
             ...INITIAL_DB.settings.seo.homepage,
             ...(parsed.settings?.seo?.homepage || {}),
-            canonicalUrl: '',
             title:
               parsed.settings?.seo?.homepage?.title ===
               'VDOWN – Free YouTube, TikTok & Facebook Video Downloader in HD'
@@ -681,7 +674,6 @@ function loadDb(): DatabaseSchema {
           youtube: {
             ...INITIAL_DB.settings.seo.youtube,
             ...(parsed.settings?.seo?.youtube || {}),
-            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.youtube?.ogImage ||
               parsed.settings.seo.youtube.ogImage === '/favicon.svg'
@@ -691,7 +683,6 @@ function loadDb(): DatabaseSchema {
           tiktok: {
             ...INITIAL_DB.settings.seo.tiktok,
             ...(parsed.settings?.seo?.tiktok || {}),
-            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.tiktok?.ogImage ||
               parsed.settings.seo.tiktok.ogImage === '/favicon.svg'
@@ -701,7 +692,6 @@ function loadDb(): DatabaseSchema {
           facebook: {
             ...INITIAL_DB.settings.seo.facebook,
             ...(parsed.settings?.seo?.facebook || {}),
-            canonicalUrl: '',
             ogImage:
               !parsed.settings?.seo?.facebook?.ogImage ||
               parsed.settings.seo.facebook.ogImage === '/favicon.svg'
@@ -3602,16 +3592,54 @@ async function startServer() {
   const CANONICAL_ORIGIN = 'https://vdown.one';
   const CANONICAL_HOST = 'vdown.one';
 
-  // Trust reverse proxies (Cloudflare, Nginx, Cloud Run, custom domain load balancers)
+  const PAGE_SSR_META: Record<string, { title: string; description: string }> = {
+    '/about': {
+      title: 'About Us — VDOWN',
+      description:
+        'Learn about VDOWN, a fast and free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels.',
+    },
+    '/how-to-use': {
+      title: 'How to Use — VDOWN',
+      description:
+        'Step-by-step guide to downloading Facebook videos & Reels, YouTube videos & Shorts, and TikTok clips without watermark on VDOWN.',
+    },
+    '/batch-downloader': {
+      title: 'Batch Downloader — VDOWN',
+      description:
+        'Resolve and download multiple YouTube, TikTok, and Facebook video links at once with VDOWN Batch Downloader.',
+    },
+    '/extension': {
+      title: 'Browser Extension — VDOWN',
+      description:
+        'Download videos in one click from YouTube, TikTok, and Facebook using the VDOWN Browser Extension bookmarklet and URL shortcut.',
+    },
+    '/contact': {
+      title: 'Contact Us — VDOWN',
+      description:
+        'Contact the VDOWN team for support, feedback, or copyright inquiries at info@vdown.one.',
+    },
+    '/privacy-policy': {
+      title: 'Privacy Policy — VDOWN',
+      description:
+        'Read the VDOWN Privacy Policy to understand how we handle technical data, cookies, and user privacy on vdown.one.',
+    },
+    '/terms-of-use': {
+      title: 'Terms of Use — VDOWN',
+      description:
+        'Review the VDOWN Terms of Use governing access to our online video downloading tools on vdown.one.',
+    },
+    '/disclaimer': {
+      title: 'Disclaimer — VDOWN',
+      description:
+        'Read the VDOWN service and copyright disclaimer. VDOWN does not host copyrighted videos on its servers.',
+    },
+  };
+
   app.set('trust proxy', true);
 
-  // Single-hop permanent 301 canonical redirect middleware:
-  // Redirects HTTP, WWW, legacy domain variations, /index.html, and trailing-slash aliases
-  // straight to https://vdown.one in one hop with loop protection and zero interference on APIs/local dev.
+  // Simple permanent 301 redirect: HTTP, www, /index.html, and trailing slashes -> https://vdown.one
   app.use((req, res, next) => {
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return next();
-    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (
       req.path.startsWith('/api/') ||
       req.path.startsWith('/@') ||
@@ -3621,108 +3649,44 @@ async function startServer() {
       return next();
     }
 
-    const forwardedHostMatch = String(req.headers['forwarded'] || '').match(/\bhost=([^;,\s]+)/i);
-    const rawHost = (
-      String(req.headers['x-original-host'] || '').split(',')[0].trim() ||
-      String(req.headers['x-forwarded-host'] || '').split(',')[0].trim() ||
-      String(req.headers['x-host'] || '').split(',')[0].trim() ||
-      (forwardedHostMatch ? forwardedHostMatch[1].replace(/^"|"$/g, '').trim() : '') ||
-      String(req.get('host') || '')
-    ).toLowerCase();
-    const hostname = rawHost.split(':')[0];
+    const host = String(req.headers['x-forwarded-host'] || req.get('host') || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase()
+      .split(':')[0];
 
-    const isLocalOrPreviewHost =
-      !hostname ||
-      hostname === 'localhost' ||
-      hostname === '127.0.0.1' ||
-      hostname === '0.0.0.0' ||
-      hostname === '::1' ||
-      hostname.endsWith('.run.app') ||
-      hostname.endsWith('.web.app') ||
-      hostname.endsWith('.local') ||
-      /^\d+\.\d+\.\d+\.\d+$/.test(hostname);
-
-    if (isLocalOrPreviewHost) {
+    // Leave local development and preview hosts untouched
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.run.app') ||
+      host.endsWith('.web.app') ||
+      host.endsWith('.local') ||
+      /^\d+\.\d+\.\d+\.\d+$/.test(host)
+    ) {
       return next();
     }
 
-    const xfProto = String(req.headers['x-forwarded-proto'] || '')
+    const proto = String(req.headers['x-forwarded-proto'] || '')
       .split(',')[0]
       .trim()
       .toLowerCase();
-    const xfScheme = String(
-      req.headers['x-forwarded-scheme'] || req.headers['x-url-scheme'] || ''
-    )
-      .split(',')[0]
-      .trim()
-      .toLowerCase();
-    const forwardedHeader = String(req.headers['forwarded'] || '').toLowerCase();
-    const cfVisitor = String(req.headers['cf-visitor'] || '').toLowerCase();
-    const xfSsl = String(
-      req.headers['x-forwarded-ssl'] || req.headers['front-end-https'] || ''
-    ).toLowerCase();
-    const isCpanelPassenger = Boolean(
-      process.env.LSNODE_SOCKET ||
-        process.env.PASSENGER_BASE_URI ||
-        process.env.PASSENGER_APP_ENV
-    );
-    const hasProxyHeaders = Boolean(
-      isCpanelPassenger ||
-        req.headers['x-forwarded-for'] ||
-        req.headers['x-forwarded-host'] ||
-        req.headers['x-forwarded-server'] ||
-        req.headers['x-real-ip'] ||
-        req.headers['cf-ray'] ||
-        req.headers['cf-visitor']
-    );
+    const isPassenger = Boolean(process.env.LSNODE_SOCKET || process.env.PASSENGER_BASE_URI);
+    const isHttp = proto === 'http' || (!proto && !req.secure && !isPassenger);
 
-    const isExplicitHttp =
-      xfProto === 'http' ||
-      xfScheme === 'http' ||
-      xfSsl === 'off' ||
-      cfVisitor.includes('"http"') ||
-      /\bproto=http\b/.test(forwardedHeader);
-
-    const isHttps =
-      req.secure ||
-      xfProto === 'https' ||
-      xfScheme === 'https' ||
-      cfVisitor.includes('"https"') ||
-      /\bproto=https\b/.test(forwardedHeader) ||
-      xfSsl === 'on' ||
-      (hasProxyHeaders && !isExplicitHttp);
-
-    // Normalize path in the same hop (prevent chained redirects)
-    const ROUTE_ALIAS_MAP: Record<string, string> = {
-      '/index.html': '/',
-      '/privacy': '/privacy-policy',
-      '/terms': '/terms-of-use',
-      '/howto': '/how-to-use',
-      '/batch': '/batch-downloader',
-    };
-    const CANONICAL_PAGE_ROUTES = new Set([
-      '/about',
-      '/how-to-use',
-      '/batch-downloader',
-      '/extension',
-      '/contact',
-      '/privacy-policy',
-      '/terms-of-use',
-      '/disclaimer',
-      '/admin',
-    ]);
-    let cleanPath = req.path.replace(/\/{2,}/g, '/');
+    let cleanPath = req.path === '/index.html' ? '/' : req.path;
     if (cleanPath.length > 1 && cleanPath.endsWith('/') && !/\.[a-z0-9]+$/i.test(cleanPath)) {
       cleanPath = cleanPath.replace(/\/+$/, '') || '/';
     }
-    const lowerClean = cleanPath.toLowerCase();
-    if (ROUTE_ALIAS_MAP[lowerClean]) {
-      cleanPath = ROUTE_ALIAS_MAP[lowerClean];
-    } else if (CANONICAL_PAGE_ROUTES.has(lowerClean) || lowerClean === '/sitemap.xml' || lowerClean === '/robots.txt') {
-      cleanPath = lowerClean;
+    const lowerPath = cleanPath.toLowerCase();
+    if (PAGE_SSR_META[lowerPath] || lowerPath === '/admin' || lowerPath === '/robots.txt' || lowerPath === '/sitemap.xml') {
+      cleanPath = lowerPath;
     }
 
-    if (hostname !== CANONICAL_HOST || !isHttps || cleanPath !== req.path) {
+    if (host !== CANONICAL_HOST || isHttp || cleanPath !== req.path) {
       const qIdx = req.originalUrl.indexOf('?');
       const query = qIdx !== -1 ? req.originalUrl.slice(qIdx) : '';
       res.redirect(301, `${CANONICAL_ORIGIN}${cleanPath}${query}`);
@@ -4333,26 +4297,19 @@ async function startServer() {
 
   app.put('/api/admin/settings', (req, res) => {
     const incoming = req.body as Partial<ExtractorSettings>;
-    const nextRobots =
-      typeof incoming.robotsTxtContent === 'string'
-        ? incoming.robotsTxtContent.replace(
-            /https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi,
-            CANONICAL_ORIGIN
-          )
-        : db.settings.robotsTxtContent;
     const incomingSeo = incoming.seo
       ? {
-          homepage: { ...db.settings.seo.homepage, ...incoming.seo.homepage, canonicalUrl: '' },
-          youtube: { ...db.settings.seo.youtube, ...incoming.seo.youtube, canonicalUrl: '' },
-          tiktok: { ...db.settings.seo.tiktok, ...incoming.seo.tiktok, canonicalUrl: '' },
-          facebook: { ...db.settings.seo.facebook, ...incoming.seo.facebook, canonicalUrl: '' },
+          homepage: { ...db.settings.seo.homepage, ...incoming.seo.homepage },
+          youtube: { ...db.settings.seo.youtube, ...incoming.seo.youtube },
+          tiktok: { ...db.settings.seo.tiktok, ...incoming.seo.tiktok },
+          facebook: { ...db.settings.seo.facebook, ...incoming.seo.facebook },
         }
       : db.settings.seo;
 
     db.settings = {
       ...db.settings,
       ...incoming,
-      robotsTxtContent: nextRobots,
+      robotsTxtContent: INITIAL_DB.settings.robotsTxtContent,
       seo: incomingSeo,
     };
     saveDb();
@@ -4494,61 +4451,13 @@ async function startServer() {
     res.json({ stats: db.stats, logs: db.logs });
   });
 
-  const PAGE_SSR_META: Record<string, { title: string; description: string }> = {
-    '/about': {
-      title: 'About Us — VDOWN',
-      description:
-        'Learn about VDOWN, a fast and free online video downloader for YouTube, TikTok without watermark, and Facebook Watch & Reels.',
-    },
-    '/how-to-use': {
-      title: 'How to Use — VDOWN',
-      description:
-        'Step-by-step guide to downloading Facebook videos & Reels, YouTube videos & Shorts, and TikTok clips without watermark on VDOWN.',
-    },
-    '/batch-downloader': {
-      title: 'Batch Downloader — VDOWN',
-      description:
-        'Resolve and download multiple YouTube, TikTok, and Facebook video links at once with VDOWN Batch Downloader.',
-    },
-    '/extension': {
-      title: 'Browser Extension — VDOWN',
-      description:
-        'Download videos in one click from YouTube, TikTok, and Facebook using the VDOWN Browser Extension bookmarklet and URL shortcut.',
-    },
-    '/contact': {
-      title: 'Contact Us — VDOWN',
-      description:
-        'Contact the VDOWN team for support, feedback, or copyright inquiries at info@vdown.one.',
-    },
-    '/privacy-policy': {
-      title: 'Privacy Policy — VDOWN',
-      description:
-        'Read the VDOWN Privacy Policy to understand how we handle technical data, cookies, and user privacy on vdown.one.',
-    },
-    '/terms-of-use': {
-      title: 'Terms of Use — VDOWN',
-      description:
-        'Review the VDOWN Terms of Use governing access to our online video downloading tools on vdown.one.',
-    },
-    '/disclaimer': {
-      title: 'Disclaimer — VDOWN',
-      description:
-        'Read the VDOWN service and copyright disclaimer. VDOWN does not host copyrighted videos on its servers.',
-    },
-  };
-
   app.get('/robots.txt', (_req, res) => {
     res.status(200).set({
       'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
     });
-    const customRobots = (db.settings.robotsTxtContent || '').replace(
-      /https?:\/\/(?:www\.)?vdown\.(?:net|one)/gi,
-      CANONICAL_ORIGIN
-    );
     res.send(
-      customRobots ||
-        `User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: ${CANONICAL_ORIGIN}/sitemap.xml`
+      `User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: ${CANONICAL_ORIGIN}/sitemap.xml\n`
     );
   });
 
@@ -4833,18 +4742,17 @@ ${itemsXml}
     return out;
   };
 
-  const applyCanonicalResponseHeaders = (req: express.Request, res: express.Response) => {
-    const rawReqPath = ((req.path || '/').replace(/\/+$/, '') || '/').toLowerCase();
+  const resolvePageCanonical = (reqPath: string) => {
+    const normalized = (reqPath.replace(/\/+$/, '') || '/').toLowerCase();
     const isKnownRoute =
-      rawReqPath === '/' || rawReqPath === '/admin' || Boolean(PAGE_SSR_META[rawReqPath]);
+      normalized === '/' || normalized === '/admin' || Boolean(PAGE_SSR_META[normalized]);
+    return { normalized, isKnownRoute, canonicalUrl: `${CANONICAL_ORIGIN}${normalized}` };
+  };
+
+  const applyCanonicalResponseHeaders = (req: express.Request, res: express.Response) => {
+    const { isKnownRoute, canonicalUrl } = resolvePageCanonical(req.path || '/');
     if (isKnownRoute) {
-      const canonicalPath =
-        rawReqPath === '/admin'
-          ? '/admin'
-          : PAGE_SSR_META[rawReqPath]
-            ? rawReqPath
-            : '/';
-      res.setHeader('Link', `<${CANONICAL_ORIGIN}${canonicalPath}>; rel="canonical"`);
+      res.setHeader('Link', `<${canonicalUrl}>; rel="canonical"`);
     }
     const reqHost = String(req.headers['x-forwarded-host'] || req.get('host') || '')
       .split(',')[0]

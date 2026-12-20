@@ -34,21 +34,23 @@ Then in **cPanel -> Git Version Control -> Manage -> Pull or Deploy**:
 
 ---
 
-## Step 3: Enforce `https://vdown.one` Redirects at Apache/LiteSpeed Level (cPanel)
+## Step 3: Canonical `https://vdown.one` Redirects on cPanel
 
-Node.js (`server.ts`) permanently `301`-redirects all `http://` and `www.vdown.one` requests to `https://vdown.one`. However, on some cPanel servers, Apache/LiteSpeed handles `www.vdown.one` before forwarding to Node.js.
+Node.js (`server.ts`) automatically `301`-redirects `http://`, `www.vdown.one`, `/index.html`, and trailing-slash URLs to `https://vdown.one`.
 
-1. Make sure **www.vdown.one** points to the same Node.js app (not a separate static folder), or add these lines **at the very top** of your domain's `public_html/.htaccess` (above the `# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN` block):
+If Apache/LiteSpeed intercepts `http://` or `www.vdown.one` before forwarding to Node.js, add this single rule **at the very top** of `public_html/.htaccess` (above the CloudLinux Passenger block) and remove any duplicate redirect rules in cPanel **Domains -> Redirects**:
 ```apache
 RewriteEngine On
 RewriteCond %{HTTPS} !=on [OR]
 RewriteCond %{HTTP_HOST} ^www\.vdown\.one$ [NC]
 RewriteRule ^(.*)$ https://vdown.one/$1 [R=301,L]
 ```
-2. Verify from Terminal that `www.` returns `301` (not `200`):
+
+Verify in Terminal:
 ```bash
 curl -I https://www.vdown.one/
-# Expected: HTTP/2 301 ... location: https://vdown.one/
+curl -I https://vdown.one/sitemap.xml
 ```
-3. In **Google Search Console** (under the `https://vdown.one` property), submit `https://vdown.one/sitemap.xml` and click **Validate Fix** / **Request Indexing** on `https://vdown.one/`.
-
+- `https://www.vdown.one/` should return `301` -> `https://vdown.one/`.
+- `https://vdown.one/sitemap.xml` should return `200 OK` with no redirects.
+- Submit `https://vdown.one/sitemap.xml` in Google Search Console under the `https://vdown.one` property.

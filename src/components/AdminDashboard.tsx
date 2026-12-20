@@ -3068,21 +3068,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <textarea
-                    rows={4}
-                    value={settings.robotsTxtContent || ''}
-                    onChange={(e) =>
-                      setSettings({
-                        ...settings,
-                        robotsTxtContent: e.target.value,
-                      })
-                    }
-                    placeholder="User-agent: *\nAllow: /\nDisallow: /api/admin/"
-                    className="w-full p-3 font-mono text-xs bg-slate-900 text-emerald-300 border border-slate-800 rounded focus:outline-none focus:ring-1 focus:ring-[#00a950] leading-relaxed"
-                    spellCheck={false}
-                  />
-                </div>
+                <pre className="w-full p-3 font-mono text-xs bg-slate-900 text-emerald-300 border border-slate-800 rounded leading-relaxed overflow-x-auto">{`User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: https://vdown.one/sitemap.xml`}</pre>
+                <p className="text-[11px] text-slate-500">
+                  Locked to the canonical domain <span className="font-mono font-semibold text-emerald-700">https://vdown.one</span> to prevent conflicting crawler rules.
+                </p>
               </div>
 
               <div className="flex justify-end">
