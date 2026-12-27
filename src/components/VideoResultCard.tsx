@@ -185,6 +185,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
               key={`embed-${video.id}`}
               src={video.embedUrl}
               title={video.title}
+              referrerPolicy="strict-origin-when-cross-origin"
               onLoad={() => setIsEmbedLoading(false)}
               className="relative z-10 w-full h-full border-0 bg-black"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"

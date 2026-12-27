@@ -175,8 +175,10 @@ for (const dir of [DATA_DIR, BIN_DIR, CACHE_DIR]) {
 
 // Automatically ensure standalone ELF yt-dlp_linux binary (>10MB) is installed
 let ytDlpInstallPromise: Promise<void> | null = null;
+let ytDlpInstallFailedUntil = 0;
 async function ensureYtDlpBinary(): Promise<void> {
   if (getYtDlpInvocation()) return;
+  if (Date.now() < ytDlpInstallFailedUntil) return;
   if (ytDlpInstallPromise) return ytDlpInstallPromise;
   ytDlpInstallPromise = (async () => {
     try {
@@ -188,8 +190,10 @@ async function ensureYtDlpBinary(): Promise<void> {
         }
       }
       console.log('Installing standalone yt-dlp_linux ELF binary...');
-      const res = await fetch(
-        'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux'
+      const res = await fetchWithTimeout(
+        'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux',
+        {},
+        10000
       );
       if (res.ok && res.body) {
         const buf = Buffer.from(await res.arrayBuffer());
@@ -199,9 +203,12 @@ async function ensureYtDlpBinary(): Promise<void> {
           fs.chmodSync(tmpBin, 0o755);
           isSafeAtomicMove(tmpBin, YT_DLP_BIN);
           console.log('Standalone yt-dlp_linux binary installed successfully.');
+          return;
         }
       }
+      ytDlpInstallFailedUntil = Date.now() + 10 * 60 * 1000;
     } catch (err) {
+      ytDlpInstallFailedUntil = Date.now() + 10 * 60 * 1000;
       console.error('Warning: Failed to auto-install yt-dlp_linux:', err);
     } finally {
       ytDlpInstallPromise = null;
@@ -3401,7 +3408,9 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
         skipInitialReResolve: true,
       }),
     ];
-    if (hasVerifiedLocal) {
+    const shouldPreTranscodeSd =
+      hasVerifiedLocal && hdStatBytes <= 10 * 1024 * 1024 && durationSec <= 150;
+    if (shouldPreTranscodeSd) {
       prepTasks.unshift(
         prepareVerifiedMediaFile({
           jobId,
@@ -3417,8 +3426,8 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
       );
     }
     const results = await Promise.all(prepTasks);
-    const verifiedSdPath = hasVerifiedLocal ? results[0] : '';
-    const verifiedMp3Path = hasVerifiedLocal ? results[1] : results[0];
+    const verifiedSdPath = shouldPreTranscodeSd ? results[0] : '';
+    const verifiedMp3Path = shouldPreTranscodeSd ? results[1] : results[0];
     if (verifiedSdPath && !verifiedSdPath.startsWith('http') && fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSize = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSize);
@@ -3728,6 +3737,12 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
     cliptoInfo?.audioUrl ||
     '';
 
+  if (!resolvedHd && !resolvedSd && !resolvedAudio && !isLiveExtracted) {
+    throw new Error(
+      'This Facebook video could not be extracted. Please confirm the link is a public video or Reel and try again.'
+    );
+  }
+
   const mediaToken = encodeMediaToken({ u: effectiveUrl, p: 'facebook', v: videoId });
 
   // Immediately prepare & verify the H.264 + AAC stereo MP4 file so both preview and download have full sound!
@@ -3740,6 +3755,7 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
     videoUrl: resolvedHd,
     audioUrl: resolvedAudio,
     thumbnailUrl: thumbnail,
+    skipInitialReResolve: !resolvedHd && !resolvedSd,
   });
 
   let hdSizeLabel = '14.4 MB';
