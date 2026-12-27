@@ -36,6 +36,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const [activeMediaTab, setActiveMediaTab] = useState<'video' | 'audio'>('video');
   const [isPlayingStream, setIsPlayingStream] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
+  const [isEmbedLoading, setIsEmbedLoading] = useState(false);
   const [useEmbedFallback, setUseEmbedFallback] = useState(false);
   const [streamError, setStreamError] = useState(false);
   const [thumbSrc, setThumbSrc] = useState<string>(video.thumbnail || '');
@@ -44,6 +45,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const wantAutoPlayRef = useRef<boolean>(false);
   const retryCountRef = useRef<number>(0);
 
+  const useInstantYouTubeEmbed = Boolean(video.platform === 'youtube' && video.embedUrl);
   const streamUrl = buildCleanStreamUrl(video);
   const tokenMatch = streamUrl.match(/[?&]k=([^&]+)/);
   const mediaToken = tokenMatch && tokenMatch[1] ? decodeURIComponent(tokenMatch[1]) : '';
@@ -54,6 +56,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
     setImgError(false);
     setIsPlayingStream(false);
     setIsVideoLoading(false);
+    setIsEmbedLoading(false);
     setUseEmbedFallback(false);
     setStreamError(false);
     wantAutoPlayRef.current = false;
@@ -138,9 +141,16 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const handleStartPreviewPlay = () => {
     wantAutoPlayRef.current = true;
     setStreamError(false);
-    setUseEmbedFallback(false);
     retryCountRef.current = 0;
     setIsPlayingStream(true);
+    if (useInstantYouTubeEmbed) {
+      setUseEmbedFallback(true);
+      setIsVideoLoading(false);
+      setIsEmbedLoading(true);
+      return;
+    }
+    setUseEmbedFallback(false);
+    setIsEmbedLoading(false);
     setIsVideoLoading(true);
   };
 
@@ -175,7 +185,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
               key={`embed-${video.id}`}
               src={video.embedUrl}
               title={video.title}
-              className="w-full h-full border-0 bg-black"
+              onLoad={() => setIsEmbedLoading(false)}
+              className="relative z-10 w-full h-full border-0 bg-black"
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
               allowFullScreen
             />
@@ -226,6 +237,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 setIsVideoLoading(false);
                 if (video.platform === 'youtube' && video.embedUrl) {
                   setUseEmbedFallback(true);
+                  setIsEmbedLoading(true);
                   return;
                 }
                 setStreamError(true);
@@ -240,8 +252,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
             />
           ) : null}
 
-          {isPlayingStream && !useEmbedFallback && isVideoLoading && !streamError && (
-            <div className="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/30 z-10">
+          {isPlayingStream && ((useEmbedFallback && isEmbedLoading) || (!useEmbedFallback && isVideoLoading && !streamError)) && (
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/30 z-20">
               <Loader2 className="w-8 h-8 text-[#00a950] animate-spin" />
             </div>
           )}

@@ -1881,6 +1881,7 @@ async function prepareVerifiedMediaFile(opts: {
   videoUrl?: string;
   audioUrl?: string;
   thumbnailUrl?: string;
+  skipInitialReResolve?: boolean;
 }): Promise<string> {
   // Derive a deterministic, cross-browser cache key per platform + videoId so any browser
   // hitting /api/stream or /api/download reuses the verified media file immediately!
@@ -2062,7 +2063,23 @@ async function prepareVerifiedMediaFile(opts: {
           } catch {}
         };
 
-        // 1. First check if we already prepared a verified MP4 for this video; if so, extract MP3 from it locally in <200ms!
+        // 1. For YouTube, prefer cached/live real stereo MP3 from Clipto directly (instant, works even without ffmpeg!)
+        if (opts.platform === 'youtube' && opts.sourceUrl) {
+          const detectedYt = detectPlatform(opts.sourceUrl);
+          const ytVid = detectedYt?.platform === 'youtube' ? detectedYt.videoId : '';
+          const cachedRealMp3Path = ytVid
+            ? path.join(CACHE_DIR, `yt_${ytVid.replace(/[^a-zA-Z0-9_\-]/g, '_')}_yt_real.mp3`)
+            : '';
+          if (cachedRealMp3Path && fs.existsSync(cachedRealMp3Path) && fs.statSync(cachedRealMp3Path).size > 4000) {
+            fs.copyFileSync(cachedRealMp3Path, tmpMp3Path);
+            if (await commitAtomic(tmpMp3Path, 'mp3')) {
+              return outPath;
+            }
+            cleanupMp3Tmp();
+          }
+        }
+
+        // 2. Check if we already prepared a verified MP4 for this video; if so, extract MP3 from it locally in <200ms!
         const candidateMp4Name = `${safeKey.replace(/_audio_mp3$/, '_verified_mp4')}.mp4`;
         const existingJobMp4 = fs.existsSync(path.join(CACHE_DIR, candidateMp4Name))
           ? candidateMp4Name
@@ -2098,7 +2115,7 @@ async function prepareVerifiedMediaFile(opts: {
           }
         }
 
-        // 2. For YouTube, fallback to Clipto's live YouTube MP3 proxy if no local MP4 is present
+        // 3. For YouTube, fetch real stereo MP3 via Clipto if neither cached MP3 nor local MP4 was ready
         if (opts.platform === 'youtube' && opts.sourceUrl) {
           const realYtMp3 = await fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId);
           if (realYtMp3 && fs.existsSync(realYtMp3) && fs.statSync(realYtMp3).size > 4000) {
@@ -2676,8 +2693,11 @@ async function prepareVerifiedMediaFile(opts: {
       if (primaryResult) return primaryResult;
 
       // Strategy A2: If primary videoUrl was missing or expired (e.g. CDN TTL, Facebook oe= expiry, worker restart),
-      // re-resolve a fresh live URL from opts.sourceUrl and retry now!
-      if (opts.sourceUrl) {
+      // re-resolve a fresh live URL from opts.sourceUrl and retry now (skip when resolveYouTube just probed upstream).
+      const skipRedundantYtReResolve =
+        Boolean(opts.skipInitialReResolve) ||
+        (opts.platform === 'youtube' && !opts.videoUrl && Date.now() < cnvUnavailableUntil);
+      if (opts.sourceUrl && !skipRedundantYtReResolve) {
         const previousVideoUrl = opts.videoUrl;
         await reResolveFreshUrls(true);
         if (opts.videoUrl && opts.videoUrl !== previousVideoUrl) {
@@ -2707,7 +2727,7 @@ async function prepareVerifiedMediaFile(opts: {
               '--no-warnings',
               '--no-check-certificates',
               '--socket-timeout',
-              '10',
+              opts.platform === 'youtube' && !hasYtCookies ? '6' : '10',
               '-f',
               isNormal
                 ? 'bestvideo[height<=480][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[ext=mp4]/best'
@@ -2719,7 +2739,9 @@ async function prepareVerifiedMediaFile(opts: {
               opts.sourceUrl,
             ];
 
-            await execFileAsync(inv.cmd, ytdlpArgs, { timeout: 28000 });
+            await execFileAsync(inv.cmd, ytdlpArgs, {
+              timeout: opts.platform === 'youtube' && !hasYtCookies ? 8000 : 28000,
+            });
 
             if (fs.existsSync(ytdlpTempOut) && hasValidMp4Header(ytdlpTempOut, 15000)) {
               if (!hasFfmpeg) {
@@ -2793,9 +2815,16 @@ async function prepareVerifiedMediaFile(opts: {
             }
           } catch (ytErr: any) {
             const errText = `${ytErr?.stderr || ''} ${ytErr?.message || ''}`.toLowerCase();
+            const isTimeout = Boolean(
+              ytErr?.killed ||
+              ytErr?.signal === 'SIGTERM' ||
+              errText.includes('timed out') ||
+              errText.includes('etimedout')
+            );
             if (
               opts.platform === 'youtube' &&
-              (errText.includes('not a bot') || errText.includes('sign in to confirm'))
+              !hasYtCookies &&
+              (isTimeout || errText.includes('not a bot') || errText.includes('sign in to confirm'))
             ) {
               ytDlpYtBlockedUntil = Date.now() + 10 * 60 * 1000;
             }
@@ -3302,7 +3331,7 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
   let sdSize = '4.2 MB';
   let mobileSize = '2.8 MB';
 
-  // Immediately prepare & verify the moving H.264 + AAC stereo MP4 file so both preview and download play the real video!
+  // Immediately prepare & verify the H.264 + AAC stereo MP4 file for download
   const verifiedPath = await prepareVerifiedMediaFile({
     jobId,
     formatId: 'yt-1080p',
@@ -3312,6 +3341,7 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
     videoUrl: muxedVideoUrl,
     audioUrl: muxedVideoUrl,
     thumbnailUrl: thumbnail,
+    skipInitialReResolve: true,
   });
 
   let hdStatBytes = 0;
@@ -3368,6 +3398,7 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
         sourceUrl: url,
         videoUrl: muxedVideoUrl,
         audioUrl: muxedVideoUrl,
+        skipInitialReResolve: true,
       }),
     ];
     if (hasVerifiedLocal) {
@@ -3380,6 +3411,8 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
           sourceUrl: url,
           videoUrl: muxedVideoUrl,
           audioUrl: muxedVideoUrl,
+          thumbnailUrl: thumbnail,
+          skipInitialReResolve: true,
         })
       );
     }
@@ -3874,6 +3907,12 @@ function findCachedMediaFile(
       const exactPath = path.join(CACHE_DIR, `${platform}_${safeVid}${targetSuffix}`);
       if (fs.existsSync(exactPath) && fs.statSync(exactPath).size > minBytes) {
         return exactPath;
+      }
+      if (platform === 'youtube' && ext === 'mp3') {
+        const ytRealMp3Path = path.join(CACHE_DIR, `yt_${safeVid}_yt_real.mp3`);
+        if (fs.existsSync(ytRealMp3Path) && fs.statSync(ytRealMp3Path).size > minBytes) {
+          return ytRealMp3Path;
+        }
       }
     }
 
@@ -4575,6 +4614,7 @@ async function startServer() {
         sourceUrl: cached.url || sourceUrlParam,
         videoUrl: videoFmt.directUrl || directUrlParam,
         audioUrl: videoFmt.audioUrl || audioUrlParam,
+        thumbnailUrl: cached.thumbnail,
       });
       if (verifiedFilePath && !verifiedFilePath.startsWith('http') && hasValidMp4Header(verifiedFilePath, 10000)) {
         streamLocalFileWithRange(req, res, verifiedFilePath, 'video/mp4');
@@ -4717,9 +4757,15 @@ async function startServer() {
       saveDb();
     };
 
-    // 1. Instant disk check (<1ms): if the file already exists on disk, download directly with exact Content-Length!
+    // 1. Instant disk check (<1ms): if the file already exists on disk (and is valid), download directly with exact Content-Length!
     const existingFile = findCachedMediaFile(platform, videoId, jobId, ext, formatId, quality);
-    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > (ext === 'mp3' ? 8000 : 15000)) {
+    if (
+      existingFile &&
+      fs.existsSync(existingFile) &&
+      (ext === 'mp3'
+        ? fs.statSync(existingFile).size > 8000
+        : hasValidMp4Header(existingFile, 15000))
+    ) {
       const sizeBytes = fs.statSync(existingFile).size;
       if (String(req.query.prepareOnly || '') === '1') {
         res.json({
@@ -4753,6 +4799,7 @@ async function startServer() {
       sourceUrl,
       videoUrl,
       audioUrl,
+      thumbnailUrl: cachedJob?.thumbnail,
     });
 
     const isLocalReady = Boolean(
