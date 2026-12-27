@@ -1478,6 +1478,7 @@ async function fetchCnvYouTubeMp4Url(
 
 // Fetch the exact real stereo MP3 audio stream for ANY live YouTube video via Clipto's CSRF + MP3 proxy
 const inFlightYtAudio = new Map<string, Promise<string | null>>();
+let ytDlpYtBlockedUntil = 0;
 
 async function fetchCliptoYouTubeAudio(youtubeUrl: string, jobId: string): Promise<string | null> {
   const detected = detectPlatform(youtubeUrl);
@@ -1493,67 +1494,85 @@ async function fetchCliptoYouTubeAudio(youtubeUrl: string, jobId: string): Promi
   }
 
   const task = (async (): Promise<string | null> => {
-    try {
-      const csrfRes = await fetchWithTimeout(
-        'https://www.clipto.com/api/csrf',
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          },
-        },
-        5000
-      );
-      if (!csrfRes.ok) return null;
-      const rawCookies = csrfRes.headers.get('set-cookie') || '';
-      const cookiePart = rawCookies.split(';')[0] || '';
-      const csrfJson: any = await csrfRes.json();
-      const csrfToken = csrfJson?.csrfToken;
-      if (!csrfToken) return null;
+    const tmpMp3 = `${outMp3Path}.${Date.now()}.tmp`;
+    const ua =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (attempt > 0) {
+          await new Promise((r) => setTimeout(r, attempt * 450));
+        }
+        const csrfRes = await fetchWithTimeout(
+          'https://www.clipto.com/api/csrf',
+          { headers: { 'User-Agent': ua } },
+          5500
+        );
+        if (!csrfRes.ok) continue;
 
-      const mp3StreamUrl = `https://www.clipto.com/api/youtube/mp3?url=${encodeURIComponent(normalizedWatchUrl)}&csrfToken=${encodeURIComponent(csrfToken)}`;
-      const cookieHeader = cookiePart
-        ? `${cookiePart}; XSRF-TOKEN=${csrfToken}`
-        : `XSRF-TOKEN=${csrfToken}`;
-      const audioRes = await fetchWithTimeout(
-        mp3StreamUrl,
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-            Cookie: cookieHeader,
-            Referer: 'https://www.clipto.com/media-downloader/youtube-downloader',
+        const setCookies =
+          typeof csrfRes.headers.getSetCookie === 'function'
+            ? csrfRes.headers.getSetCookie()
+            : [csrfRes.headers.get('set-cookie') || ''].filter(Boolean);
+        const cookiePairs = setCookies
+          .map((c) => c.split(';')[0]?.trim())
+          .filter(Boolean);
+        const csrfJson: any = await csrfRes.json();
+        const csrfToken = csrfJson?.csrfToken;
+        if (!csrfToken) continue;
+
+        const hasXsrfCookie = cookiePairs.some((c) => c.startsWith('XSRF-TOKEN='));
+        const cookieHeader = hasXsrfCookie
+          ? cookiePairs.join('; ')
+          : [...cookiePairs, `XSRF-TOKEN=${csrfToken}`].join('; ');
+
+        const mp3StreamUrl = `https://www.clipto.com/api/youtube/mp3?url=${encodeURIComponent(normalizedWatchUrl)}&csrfToken=${encodeURIComponent(csrfToken)}`;
+        const audioRes = await fetchWithTimeout(
+          mp3StreamUrl,
+          {
+            headers: {
+              'User-Agent': ua,
+              Cookie: cookieHeader,
+              Referer: 'https://www.clipto.com/media-downloader/youtube-downloader',
+            },
           },
-        },
-        16000
-      );
-      const ct = (audioRes.headers.get('content-type') || '').toLowerCase();
-      if (audioRes.ok && audioRes.body && !ct.includes('application/json') && !ct.includes('text/html')) {
-        const reader = audioRes.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let totalBytes = 0;
-        const maxBytes = 6 * 1024 * 1024; // Cap at 6MB (~4-5 mins of MP3 audio) for fast generation
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value) {
-            chunks.push(value);
-            totalBytes += value.byteLength;
-            if (totalBytes >= maxBytes) {
-              try {
-                await reader.cancel();
-              } catch {}
-              break;
+          18000
+        );
+        const ct = (audioRes.headers.get('content-type') || '').toLowerCase();
+        if (audioRes.ok && audioRes.body && !ct.includes('application/json') && !ct.includes('text/html')) {
+          const reader = audioRes.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let totalBytes = 0;
+          const maxBytes = 8 * 1024 * 1024; // Cap at 8MB (~5-6 mins of MP3 audio) for fast generation
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              totalBytes += value.byteLength;
+              if (totalBytes >= maxBytes) {
+                try {
+                  await reader.cancel();
+                } catch {}
+                break;
+              }
+            }
+          }
+          const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+          if (buf.length > 4000) {
+            fs.writeFileSync(tmpMp3, buf);
+            if (isSafeAtomicMove(tmpMp3, outMp3Path)) {
+              return outMp3Path;
             }
           }
         }
-        const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-        if (buf.length > 10000) {
-          fs.writeFileSync(outMp3Path, buf);
-          return outMp3Path;
-        }
+      } catch {
+        // Retry next attempt
+      } finally {
+        try {
+          if (fs.existsSync(tmpMp3)) fs.unlinkSync(tmpMp3);
+        } catch {}
       }
-    } catch {}
+    }
     return null;
   })();
 
@@ -2667,8 +2686,12 @@ async function prepareVerifiedMediaFile(opts: {
         }
       }
 
-      // Strategy C (promoted BEFORE still-image fallback!): Use yt-dlp + FFmpeg for live stream extraction (all platforms incl. YouTube)
-      if (opts.sourceUrl && opts.sourceUrl.startsWith('http')) {
+      // Strategy C (promoted BEFORE still-image fallback!): Use yt-dlp + FFmpeg for live stream extraction.
+      // For YouTube without cookies, skip for 10 min after a bot-check failure so downloads never hang waiting on yt-dlp.
+      const hasYtCookies = getYtDlpCookieArgs().length > 0;
+      const skipYtDlpForYt =
+        opts.platform === 'youtube' && !hasYtCookies && Date.now() < ytDlpYtBlockedUntil;
+      if (opts.sourceUrl && opts.sourceUrl.startsWith('http') && !skipYtDlpForYt) {
         await ensureYtDlpBinary();
         const inv = getYtDlpInvocation();
         if (inv) {
@@ -2768,7 +2791,14 @@ async function prepareVerifiedMediaFile(opts: {
                 }
               }
             }
-          } catch {
+          } catch (ytErr: any) {
+            const errText = `${ytErr?.stderr || ''} ${ytErr?.message || ''}`.toLowerCase();
+            if (
+              opts.platform === 'youtube' &&
+              (errText.includes('not a bot') || errText.includes('sign in to confirm'))
+            ) {
+              ytDlpYtBlockedUntil = Date.now() + 10 * 60 * 1000;
+            }
             // Fall through to Strategy B / remote fallback
           } finally {
             for (const p of [ytdlpTempOut, h264OnlyPath, outTmpPath]) {
@@ -2782,14 +2812,16 @@ async function prepareVerifiedMediaFile(opts: {
 
       // Strategy B: For YouTube videos where direct video streams failed (e.g. bot check on datacenter IP),
       // combine the video's REAL stereo audio track from Clipto + its HD thumbnail into a lightweight,
-      // guaranteed-valid 1fps H.264 + AAC stereo MP4 via atomic temp write (never leaves a corrupt file!).
-      if (opts.platform === 'youtube' && opts.sourceUrl && hasFfmpeg && !isNormal) {
+      // guaranteed-valid 1fps H.264 + AAC stereo MP4 via atomic temp write (supports BOTH HD and Normal Quality!).
+      if (opts.platform === 'youtube' && opts.sourceUrl && hasFfmpeg) {
         try {
-          const realYtMp3 = await fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId);
           const detected = detectPlatform(opts.sourceUrl);
           const vid = detected?.videoId || 'jNQXAC9IVRw';
           const coverImgPath = path.join(CACHE_DIR, `yt_${vid.replace(/[^a-zA-Z0-9_\-]/g, '_')}_cover.jpg`);
-          if (!fs.existsSync(coverImgPath) || fs.statSync(coverImgPath).size < 1000) {
+          const fetchCoverTask = (async () => {
+            if (fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000) {
+              return true;
+            }
             const isLikelyShort = opts.sourceUrl?.includes('/shorts/') || false;
             const thumbCandidates = [
               isLikelyShort ? `https://i.ytimg.com/vi/${vid}/oar2.jpg` : '',
@@ -2807,31 +2839,43 @@ async function prepareVerifiedMediaFile(opts: {
                   const tBuf = Buffer.from(await tRes.arrayBuffer());
                   if (tBuf.length > 2500) {
                     fs.writeFileSync(coverImgPath, tBuf);
-                    break;
+                    return true;
                   }
                 }
               } catch {}
             }
-          }
+            return false;
+          })();
 
-          if (fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000 && realYtMp3 && fs.existsSync(realYtMp3)) {
+          // Fetch real audio and thumbnail in parallel to minimize download wait
+          const [realYtMp3, hasCover] = await Promise.all([
+            fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId),
+            fetchCoverTask,
+          ]);
+
+          if (hasCover && fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000 && realYtMp3 && fs.existsSync(realYtMp3)) {
             const imgProbe = await probeMediaStreams(coverImgPath);
             const isVertical =
               imgProbe.width > 0 && imgProbe.height > 0
                 ? imgProbe.height > imgProbe.width
                 : opts.sourceUrl?.includes('/shorts/') || false;
 
+            const vW = isNormal ? 480 : 720;
+            const vH = isNormal ? 854 : 1280;
+            const lW = isNormal ? 854 : 1280;
+            const lH = isNormal ? 480 : 720;
+
             let vfFilter: string;
             if (isVertical) {
               if (imgProbe.height > imgProbe.width) {
-                vfFilter = 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,format=yuv420p';
+                vfFilter = `scale=${vW}:${vH}:force_original_aspect_ratio=increase,crop=${vW}:${vH},format=yuv420p`;
               } else {
-                vfFilter = 'crop=202:360:139:0,scale=720:1280,format=yuv420p';
+                vfFilter = `crop=202:360:139:0,scale=${vW}:${vH},format=yuv420p`;
               }
             } else if (imgProbe.width === 480 && imgProbe.height === 360) {
-              vfFilter = 'crop=480:270:0:45,scale=1280:720,format=yuv420p';
+              vfFilter = `crop=480:270:0:45,scale=${lW}:${lH},format=yuv420p`;
             } else {
-              vfFilter = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p';
+              vfFilter = `scale=${lW}:${lH}:force_original_aspect_ratio=decrease,pad=${lW}:${lH}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
             }
 
             const audioProbe = await probeMediaStreams(realYtMp3);
@@ -2866,10 +2910,21 @@ async function prepareVerifiedMediaFile(opts: {
                 '-g',
                 '15',
                 '-crf',
-                '26',
+                isNormal ? '30' : '26',
                 '-pix_fmt',
                 'yuv420p',
-                ...UNIVERSAL_AUDIO_ARGS,
+                '-c:a',
+                'aac',
+                '-profile:a',
+                'aac_low',
+                '-b:a',
+                isNormal ? '96k' : '128k',
+                '-ar',
+                '44100',
+                '-ac',
+                '2',
+                '-af',
+                'aresample=async=1:first_pts=0',
                 '-shortest',
                 '-movflags',
                 '+faststart',

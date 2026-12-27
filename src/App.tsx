@@ -1330,24 +1330,37 @@ export default function App() {
     const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
     let waitTimer: number | null = null;
     let initialPct = 1;
+    const controller = new AbortController();
+    const requestTimeout = window.setTimeout(() => controller.abort(), 90000);
 
-    // Gentle connection-wait ramp up to 8% only until response headers + first bytes arrive
+    // Smooth wait indicator while server prepares the media file (never freezes at 8%)
+    const waitStartedAt = Date.now();
     waitTimer = window.setInterval(() => {
-      if (initialPct < 8) {
-        initialPct += 1;
+      const elapsedSec = (Date.now() - waitStartedAt) / 1000;
+      const easedPct = Math.min(35, Math.max(1, Math.round(1 + 34 * (1 - Math.exp(-elapsedSec / 6)))));
+      if (easedPct > initialPct) {
+        initialPct = easedPct;
         setDownloadProgress(initialPct);
       }
-    }, 120);
+    }, 250);
 
     try {
-      const res = await fetch(downloadUrl);
+      const res = await fetch(downloadUrl, { signal: controller.signal });
+      window.clearTimeout(requestTimeout);
       if (waitTimer !== null) {
         window.clearInterval(waitTimer);
         waitTimer = null;
       }
 
       if (!res.ok) {
-        throw new Error(`Server returned HTTP ${res.status}`);
+        let serverMessage = '';
+        try {
+          const text = (await res.text()).trim();
+          if (text && text.length < 240 && !text.startsWith('<')) {
+            serverMessage = text;
+          }
+        } catch {}
+        throw new Error(serverMessage || `Server returned HTTP ${res.status}`);
       }
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (ct.includes('text/html')) {
@@ -1372,7 +1385,7 @@ export default function App() {
             loadedBytes += value.byteLength;
             const nextPct =
               totalBytes > 0
-                ? Math.max(1, Math.min(99, Math.floor((loadedBytes / totalBytes) * 100)))
+                ? Math.max(lastDisplayedPct, Math.min(99, Math.floor((loadedBytes / totalBytes) * 100)))
                 : Math.min(98, Math.max(lastDisplayedPct, Math.floor((1 - Math.exp(-loadedBytes / 4000000)) * 98)));
             if (nextPct > lastDisplayedPct) {
               lastDisplayedPct = nextPct;
@@ -1399,17 +1412,20 @@ export default function App() {
       triggerBrowserBlobSave(blobUrl, fallbackFilename);
       setDownloadingFormatId(null);
       setCompletedFormatId(format.id);
-      loadBootstrapData();
+      Promise.resolve(loadBootstrapData()).catch(() => {});
       return;
     } catch (err: any) {
+      window.clearTimeout(requestTimeout);
       if (waitTimer !== null) {
         window.clearInterval(waitTimer);
       }
-      setResolveError(
-        err?.message
-          ? `Download failed: ${err.message} Please try resolving the link again.`
-          : 'Download failed. Please try resolving the link again.'
-      );
+      const message =
+        err?.name === 'AbortError'
+          ? 'Download timed out while preparing this video. Please try again.'
+          : err?.message
+            ? `Download failed: ${err.message}`
+            : 'Download failed. Please try resolving the link again.';
+      setResolveError(message);
       setDownloadingFormatId(null);
       setDownloadProgress(0);
     }
