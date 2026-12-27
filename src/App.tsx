@@ -622,6 +622,7 @@ export default function App() {
     null
   );
   const [downloadProgress, setDownloadProgress] = useState<number>(0);
+  const [downloadError, setDownloadError] = useState<{ formatId: string; message: string } | null>(null);
   const [completedFormatId, setCompletedFormatId] = useState<string | null>(
     null
   );
@@ -1229,6 +1230,7 @@ export default function App() {
     setElapsedMs(null);
     setDownloadingFormatId(null);
     setCompletedFormatId(null);
+    setDownloadError(null);
     setDownloadProgress(0);
 
     try {
@@ -1290,9 +1292,9 @@ export default function App() {
     setResolveError(null);
   };
 
-  const triggerBrowserBlobSave = (blobUrl: string, filename: string) => {
+  const triggerNativeFileDownload = (url: string, filename: string) => {
     const link = document.createElement('a');
-    link.href = blobUrl;
+    link.href = url;
     link.setAttribute('download', filename);
     link.style.display = 'none';
     document.body.appendChild(link);
@@ -1309,107 +1311,59 @@ export default function App() {
     format: VideoFormat
   ) => {
     setResolveError(null);
+    setDownloadError(null);
     setDownloadingFormatId(format.id);
     setCompletedFormatId(null);
-    setDownloadProgress(1);
+    setDownloadProgress(5);
 
     const fallbackFilename = buildSafeDownloadFilename(video, format);
-    const cacheKey = `${video.id}_${format.id}`;
-    const cachedBlobUrl = preloadedBlobsRef.current[cacheKey];
-
-    // If user already downloaded this exact format in this session, trigger instant local save
-    if (cachedBlobUrl) {
-      setDownloadProgress(100);
-      triggerBrowserBlobSave(cachedBlobUrl, fallbackFilename);
-      setDownloadingFormatId(null);
-      setCompletedFormatId(format.id);
-      loadBootstrapData();
-      return;
-    }
-
     const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
+    const prepareUrl = `${downloadUrl}${downloadUrl.includes('?') ? '&' : '?'}prepareOnly=1`;
+
     let waitTimer: number | null = null;
-    let initialPct = 1;
+    let currentPct = 5;
     const controller = new AbortController();
     const requestTimeout = window.setTimeout(() => controller.abort(), 90000);
 
-    // Smooth wait indicator while server prepares the media file (never freezes at 8%)
+    // Smooth wait indicator while server prepares the verified file
     const waitStartedAt = Date.now();
     waitTimer = window.setInterval(() => {
       const elapsedSec = (Date.now() - waitStartedAt) / 1000;
-      const easedPct = Math.min(35, Math.max(1, Math.round(1 + 34 * (1 - Math.exp(-elapsedSec / 6)))));
-      if (easedPct > initialPct) {
-        initialPct = easedPct;
-        setDownloadProgress(initialPct);
+      const easedPct = Math.min(72, Math.max(5, Math.round(5 + 67 * (1 - Math.exp(-elapsedSec / 6)))));
+      if (easedPct > currentPct) {
+        currentPct = easedPct;
+        setDownloadProgress(currentPct);
       }
-    }, 250);
+    }, 200);
 
     try {
-      const res = await fetch(downloadUrl, { signal: controller.signal });
+      const res = await fetch(prepareUrl, { signal: controller.signal });
       window.clearTimeout(requestTimeout);
       if (waitTimer !== null) {
         window.clearInterval(waitTimer);
         waitTimer = null;
       }
 
-      if (!res.ok) {
-        let serverMessage = '';
-        try {
-          const text = (await res.text()).trim();
-          if (text && text.length < 240 && !text.startsWith('<')) {
-            serverMessage = text;
-          }
-        } catch {}
+      const rawText = await res.text();
+      let prepData: { ready?: boolean; error?: string; sizeBytes?: number } = {};
+      try {
+        prepData = JSON.parse(rawText);
+      } catch {}
+
+      if (!res.ok || !prepData?.ready) {
+        const serverMessage =
+          prepData?.error ||
+          (rawText && rawText.trim().length < 240 && !rawText.trim().startsWith('<')
+            ? rawText.trim()
+            : '');
         throw new Error(serverMessage || `Server returned HTTP ${res.status}`);
       }
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('text/html')) {
-        throw new Error('Upstream returned HTML instead of media file.');
-      }
 
-      const contentLengthHeader = res.headers.get('content-length');
-      const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
-      const mime = format.ext === 'mp3' ? 'audio/mpeg' : 'video/mp4';
-
-      const chunks: Uint8Array[] = [];
-      let loadedBytes = 0;
-      let lastDisplayedPct = initialPct;
-
-      if (res.body && typeof res.body.getReader === 'function') {
-        const reader = res.body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value && value.byteLength > 0) {
-            chunks.push(value);
-            loadedBytes += value.byteLength;
-            const nextPct =
-              totalBytes > 0
-                ? Math.max(lastDisplayedPct, Math.min(99, Math.floor((loadedBytes / totalBytes) * 100)))
-                : Math.min(98, Math.max(lastDisplayedPct, Math.floor((1 - Math.exp(-loadedBytes / 4000000)) * 98)));
-            if (nextPct > lastDisplayedPct) {
-              lastDisplayedPct = nextPct;
-              setDownloadProgress(nextPct);
-            }
-          }
-        }
-      } else {
-        const buf = await res.arrayBuffer();
-        loadedBytes = buf.byteLength;
-        chunks.push(new Uint8Array(buf));
-      }
-
-      const minExpectedBytes = format.ext === 'mp3' ? 4096 : 12000;
-      if (loadedBytes < minExpectedBytes) {
-        throw new Error('Downloaded media payload is empty or invalid.');
-      }
-
-      const blob = new Blob(chunks as BlobPart[], { type: mime });
-      const blobUrl = URL.createObjectURL(blob);
-      preloadedBlobsRef.current[cacheKey] = blobUrl;
+      setDownloadProgress(90);
+      // File is verified & cached on disk: trigger native browser HTTP download with Content-Disposition: attachment
+      triggerNativeFileDownload(downloadUrl, fallbackFilename);
 
       setDownloadProgress(100);
-      triggerBrowserBlobSave(blobUrl, fallbackFilename);
       setDownloadingFormatId(null);
       setCompletedFormatId(format.id);
       Promise.resolve(loadBootstrapData()).catch(() => {});
@@ -1426,6 +1380,7 @@ export default function App() {
             ? `Download failed: ${err.message}`
             : 'Download failed. Please try resolving the link again.';
       setResolveError(message);
+      setDownloadError({ formatId: format.id, message });
       setDownloadingFormatId(null);
       setDownloadProgress(0);
     }
@@ -1975,10 +1930,12 @@ export default function App() {
                   onTriggerDownload={handleTriggerDownload}
                   downloadingFormatId={downloadingFormatId}
                   downloadProgress={downloadProgress}
+                  downloadError={downloadError}
                   completedFormatId={completedFormatId}
                   onReset={() => {
                     clearPreloadedBlobs();
                     setResolvedVideo(null);
+                    setDownloadError(null);
                     setVideoUrl('');
                   }}
                 />

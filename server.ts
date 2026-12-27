@@ -4829,8 +4829,19 @@ async function startServer() {
     const localSizeBytes = isLocalReady ? fs.statSync(verifiedFilePath).size : 0;
 
     if (String(req.query.prepareOnly || '') === '1') {
+      const ready = Boolean(isLocalReady || verifiedFilePath.startsWith('http'));
+      if (!ready) {
+        res.status(404).json({
+          ready: false,
+          error:
+            platform === 'youtube'
+              ? 'YouTube video stream could not be fetched from this server right now. You can still preview it above or try Audio MP3.'
+              : 'Download file could not be generated. Please try resolving the link again.',
+        });
+        return;
+      }
       res.json({
-        ready: isLocalReady || verifiedFilePath.startsWith('http'),
+        ready: true,
         filename,
         sizeBytes: localSizeBytes,
         sizeMb: formatBytesToMb(localSizeBytes),
