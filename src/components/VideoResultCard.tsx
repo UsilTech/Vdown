@@ -36,6 +36,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const [activeMediaTab, setActiveMediaTab] = useState<'video' | 'audio'>('video');
   const [isPlayingStream, setIsPlayingStream] = useState(false);
   const [isVideoLoading, setIsVideoLoading] = useState(false);
+  const [useEmbedFallback, setUseEmbedFallback] = useState(false);
+  const [streamError, setStreamError] = useState(false);
   const [thumbSrc, setThumbSrc] = useState<string>(video.thumbnail || '');
   const [imgError, setImgError] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -43,15 +45,20 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const retryCountRef = useRef<number>(0);
 
   const streamUrl = buildCleanStreamUrl(video);
+  const tokenMatch = streamUrl.match(/[?&]k=([^&]+)/);
+  const mediaToken = tokenMatch && tokenMatch[1] ? decodeURIComponent(tokenMatch[1]) : '';
+  const localThumbFallback = `/api/thumbnail?jobId=${encodeURIComponent(video.id)}&platform=${encodeURIComponent(video.platform)}&videoId=${encodeURIComponent(video.videoId)}${mediaToken ? `&k=${encodeURIComponent(mediaToken)}` : ''}`;
 
   useEffect(() => {
-    setThumbSrc(video.thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(video.id)}`);
+    setThumbSrc(video.thumbnail || localThumbFallback);
     setImgError(false);
     setIsPlayingStream(false);
     setIsVideoLoading(false);
+    setUseEmbedFallback(false);
+    setStreamError(false);
     wantAutoPlayRef.current = false;
     retryCountRef.current = 0;
-  }, [video.id, video.thumbnail]);
+  }, [video.id, video.thumbnail, localThumbFallback]);
 
   const videoFormats: VideoFormat[] = video.formats
     .filter((f) => f.type === 'video')
@@ -97,45 +104,56 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
       playPromise
         .then(() => {
           setIsVideoLoading(false);
+          setStreamError(false);
         })
         .catch((err: any) => {
           const errName = String(err?.name || '');
           if (errName === 'NotAllowedError') {
             el.muted = true;
             el.play()
-              .then(() => setIsVideoLoading(false))
+              .then(() => {
+                setIsVideoLoading(false);
+                setStreamError(false);
+              })
               .catch(() => setIsVideoLoading(false));
+          } else if (errName === 'NotSupportedError' || errName === 'AbortError') {
+            setIsVideoLoading(false);
           }
         });
     }
   };
 
-  const handleStartPreviewPlay = () => {
-    wantAutoPlayRef.current = true;
-    setIsPlayingStream(true);
+  useEffect(() => {
+    if (!isPlayingStream || useEmbedFallback) return;
     const el = videoRef.current;
     if (!el) return;
-
-    el.muted = false;
-    el.volume = 1.0;
-
-    if (el.error) {
-      const base = streamUrl.split('&retry=')[0];
-      el.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
-      el.load();
-    } else if (el.readyState < 2) {
+    if (wantAutoPlayRef.current) {
+      el.muted = false;
+      el.volume = 1.0;
       setIsVideoLoading(true);
-      if (el.networkState === 0 || el.networkState === 3) {
-        el.load();
-      }
+      tryPlayVideoElement(el);
     }
-    tryPlayVideoElement(el);
+  }, [isPlayingStream, useEmbedFallback, video.id]);
+
+  const handleStartPreviewPlay = () => {
+    wantAutoPlayRef.current = true;
+    setStreamError(false);
+    setUseEmbedFallback(false);
+    retryCountRef.current = 0;
+    setIsPlayingStream(true);
+    setIsVideoLoading(true);
   };
 
   const handleThumbnailError = () => {
-    const localFallback = `/api/thumbnail?jobId=${encodeURIComponent(video.id)}`;
-    if (thumbSrc !== localFallback) {
-      setThumbSrc(localFallback);
+    if (thumbSrc !== localThumbFallback) {
+      setThumbSrc(localThumbFallback);
+    } else if (video.platform === 'youtube' && video.videoId) {
+      const ytThumb = `https://i.ytimg.com/vi/${encodeURIComponent(video.videoId)}/hqdefault.jpg`;
+      if (thumbSrc !== ytThumb) {
+        setThumbSrc(ytThumb);
+      } else {
+        setImgError(true);
+      }
     } else {
       setImgError(true);
     }
@@ -146,83 +164,126 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
       {/* Full-Size Live Video Preview */}
       <div className="w-full flex justify-center">
         <div
-          className="relative bg-black rounded overflow-hidden flex items-center justify-center mx-auto"
+          className="relative bg-slate-900 rounded overflow-hidden flex items-center justify-center mx-auto"
           style={{
             aspectRatio: containerAspectRatio,
             width: isVertical ? 'min(100%, 360px)' : '100%',
           }}
         >
-          <video
-            ref={videoRef}
-            key={video.id}
-            src={streamUrl}
-            poster={!imgError && thumbSrc ? thumbSrc : undefined}
-            controls
-            playsInline
-            preload="metadata"
-            onPlay={() => {
-              setIsPlayingStream(true);
-              setIsVideoLoading(false);
-            }}
-            onPlaying={() => {
-              setIsVideoLoading(false);
-            }}
-            onWaiting={() => {
-              if (isPlayingStream) setIsVideoLoading(true);
-            }}
-            onLoadedData={(e) => {
-              const el = e.currentTarget;
-              if (wantAutoPlayRef.current && el.paused) {
-                tryPlayVideoElement(el);
-              }
-            }}
-            onCanPlay={(e) => {
-              setIsVideoLoading(false);
-              const el = e.currentTarget;
-              if (wantAutoPlayRef.current && el.paused) {
-                tryPlayVideoElement(el);
-              }
-            }}
-            onError={(e) => {
-              const el = e.currentTarget;
-              if (retryCountRef.current < 1 && wantAutoPlayRef.current) {
-                retryCountRef.current += 1;
-                const base = streamUrl.split('&retry=')[0];
-                el.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
-                el.load();
-                tryPlayVideoElement(el);
-                return;
-              }
-              setIsVideoLoading(false);
-            }}
-            onPause={() => {
-              wantAutoPlayRef.current = false;
-            }}
-            onEnded={() => {
-              wantAutoPlayRef.current = false;
-            }}
-            className={`w-full h-full ${isVertical ? 'object-cover' : 'object-contain'} bg-black`}
-          />
+          {isPlayingStream && useEmbedFallback && video.embedUrl && video.platform === 'youtube' ? (
+            <iframe
+              key={`embed-${video.id}`}
+              src={video.embedUrl}
+              title={video.title}
+              className="w-full h-full border-0 bg-black"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              allowFullScreen
+            />
+          ) : isPlayingStream ? (
+            <video
+              ref={videoRef}
+              key={video.id}
+              src={streamUrl}
+              poster={!imgError && thumbSrc ? thumbSrc : undefined}
+              controls
+              playsInline
+              preload="auto"
+              onPlay={() => {
+                setIsPlayingStream(true);
+                setIsVideoLoading(false);
+                setStreamError(false);
+              }}
+              onPlaying={() => {
+                setIsVideoLoading(false);
+                setStreamError(false);
+              }}
+              onWaiting={() => {
+                if (isPlayingStream) setIsVideoLoading(true);
+              }}
+              onLoadedData={(e) => {
+                const el = e.currentTarget;
+                if (wantAutoPlayRef.current && el.paused) {
+                  tryPlayVideoElement(el);
+                }
+              }}
+              onCanPlay={(e) => {
+                setIsVideoLoading(false);
+                const el = e.currentTarget;
+                if (wantAutoPlayRef.current && el.paused) {
+                  tryPlayVideoElement(el);
+                }
+              }}
+              onError={(e) => {
+                const el = e.currentTarget;
+                if (retryCountRef.current < 1 && wantAutoPlayRef.current) {
+                  retryCountRef.current += 1;
+                  const base = streamUrl.split('&retry=')[0];
+                  el.src = `${base}${base.includes('?') ? '&' : '?'}retry=${Date.now()}`;
+                  el.load();
+                  tryPlayVideoElement(el);
+                  return;
+                }
+                setIsVideoLoading(false);
+                if (video.platform === 'youtube' && video.embedUrl) {
+                  setUseEmbedFallback(true);
+                  return;
+                }
+                setStreamError(true);
+              }}
+              onPause={() => {
+                wantAutoPlayRef.current = false;
+              }}
+              onEnded={() => {
+                wantAutoPlayRef.current = false;
+              }}
+              className={`w-full h-full ${isVertical ? 'object-cover' : 'object-contain'} bg-black`}
+            />
+          ) : null}
 
-          {isPlayingStream && isVideoLoading && (
+          {isPlayingStream && !useEmbedFallback && isVideoLoading && !streamError && (
             <div className="absolute inset-0 pointer-events-none flex items-center justify-center bg-black/30 z-10">
               <Loader2 className="w-8 h-8 text-[#00a950] animate-spin" />
+            </div>
+          )}
+
+          {isPlayingStream && streamError && !useEmbedFallback && (
+            <div className="absolute inset-0 z-20 bg-slate-900/95 flex flex-col items-center justify-center gap-3 p-4 text-center">
+              <Film className="w-8 h-8 text-slate-400" />
+              <p className="text-xs sm:text-sm text-slate-200 max-w-xs">
+                Preview could not play directly. You can retry or download the file below.
+              </p>
+              <button
+                type="button"
+                onClick={handleStartPreviewPlay}
+                className="px-4 py-1.5 rounded bg-[#00a950] hover:bg-[#008f43] text-white text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                Retry Preview
+              </button>
             </div>
           )}
 
           {!isPlayingStream && (
             <div
               onClick={handleStartPreviewPlay}
-              className="absolute inset-0 z-10 bg-black flex flex-col items-center justify-center cursor-pointer group p-3"
+              className="absolute inset-0 z-10 bg-slate-900 flex flex-col items-center justify-center cursor-pointer group p-4"
             >
-              {!imgError && thumbSrc && (
+              {!imgError && thumbSrc ? (
                 <img
                   src={thumbSrc}
                   alt={video.title}
                   referrerPolicy="no-referrer"
                   onError={handleThumbnailError}
-                  className="absolute inset-0 z-0 w-full h-full object-cover bg-black"
+                  className="absolute inset-0 z-0 w-full h-full object-cover bg-slate-900"
                 />
+              ) : (
+                <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex flex-col items-center justify-end p-5 text-center">
+                  <span className="text-xs uppercase tracking-wider font-bold text-emerald-400 mb-1">
+                    {video.platform}
+                  </span>
+                  <span className="text-xs sm:text-sm text-slate-200 line-clamp-2 max-w-xs">
+                    {video.title}
+                  </span>
+                </div>
               )}
               <div className="absolute inset-0 z-10 bg-black/25 pointer-events-none" />
               <button

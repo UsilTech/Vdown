@@ -1,5 +1,5 @@
 import express from 'express';
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -41,8 +41,131 @@ const DB_FILE = path.join(DATA_DIR, 'store.json');
 const BIN_DIR = path.join(RUNTIME_DIR, 'bin');
 const CACHE_DIR = path.join(DATA_DIR, 'media_cache');
 const YT_DLP_BIN = path.join(BIN_DIR, 'yt-dlp');
-const FFMPEG_BIN = '/usr/bin/ffmpeg';
-const FFPROBE_BIN = '/usr/bin/ffprobe';
+
+function findExecutableBinary(candidates: string[], commandName: string): string {
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs.existsSync(candidate)) {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      }
+    } catch {}
+  }
+  try {
+    const out = execFileSync('which', [commandName], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    const first = out.split(/\r?\n/)[0]?.trim();
+    if (first && fs.existsSync(first)) return first;
+  } catch {}
+  return '';
+}
+
+function getFfmpegBin(): string {
+  return findExecutableBinary(
+    [
+      process.env.FFMPEG_PATH || '',
+      '/usr/bin/ffmpeg',
+      '/usr/local/bin/ffmpeg',
+      '/opt/ffmpeg/bin/ffmpeg',
+      '/bin/ffmpeg',
+    ],
+    'ffmpeg'
+  );
+}
+
+function getFfprobeBin(): string {
+  return findExecutableBinary(
+    [
+      process.env.FFPROBE_PATH || '',
+      '/usr/bin/ffprobe',
+      '/usr/local/bin/ffprobe',
+      '/opt/ffmpeg/bin/ffprobe',
+      '/bin/ffprobe',
+    ],
+    'ffprobe'
+  );
+}
+
+function getYtDlpInvocation(): { cmd: string; prefixArgs: string[] } | null {
+  const bin = findExecutableBinary(
+    [
+      process.env.YT_DLP_PATH || '',
+      YT_DLP_BIN,
+      '/usr/local/bin/yt-dlp',
+      '/usr/bin/yt-dlp',
+    ],
+    'yt-dlp'
+  );
+  if (bin) {
+    return { cmd: bin, prefixArgs: [] };
+  }
+  const py = findExecutableBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
+  if (py) {
+    try {
+      execFileSync(py, ['-m', 'yt_dlp', '--version'], {
+        timeout: 2500,
+        stdio: 'ignore',
+      });
+      return { cmd: py, prefixArgs: ['-m', 'yt_dlp'] };
+    } catch {}
+  }
+  return null;
+}
+
+function getYtDlpCookieArgs(): string[] {
+  const cookiePath = (process.env.VDOWN_YT_COOKIES || '').trim();
+  if (cookiePath && fs.existsSync(cookiePath)) {
+    try {
+      if (fs.statSync(cookiePath).size > 20) {
+        return ['--cookies', cookiePath];
+      }
+    } catch {}
+  }
+  return [];
+}
+
+function hasValidMp4Header(filePath: string, minBytes = 10000): boolean {
+  try {
+    if (!fs.existsSync(filePath)) return false;
+    const size = fs.statSync(filePath).size;
+    if (size < minBytes) return false;
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(64);
+      const bytesRead = fs.readSync(fd, buf, 0, 64, 0);
+      if (bytesRead < 12) return false;
+      const head = buf.slice(0, bytesRead).toString('ascii');
+      return head.includes('ftyp');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
+}
+
+function isSafeAtomicMove(tmpPath: string, targetPath: string): boolean {
+  try {
+    if (!fs.existsSync(tmpPath)) return false;
+    fs.renameSync(tmpPath, targetPath);
+    return true;
+  } catch {
+    try {
+      fs.copyFileSync(tmpPath, targetPath);
+      fs.unlinkSync(tmpPath);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+let FFMPEG_BIN = getFfmpegBin();
+let FFPROBE_BIN = getFfprobeBin();
 
 for (const dir of [DATA_DIR, BIN_DIR, CACHE_DIR]) {
   if (!fs.existsSync(dir)) {
@@ -53,6 +176,7 @@ for (const dir of [DATA_DIR, BIN_DIR, CACHE_DIR]) {
 // Automatically ensure standalone ELF yt-dlp_linux binary (>10MB) is installed
 let ytDlpInstallPromise: Promise<void> | null = null;
 async function ensureYtDlpBinary(): Promise<void> {
+  if (getYtDlpInvocation()) return;
   if (ytDlpInstallPromise) return ytDlpInstallPromise;
   ytDlpInstallPromise = (async () => {
     try {
@@ -70,8 +194,10 @@ async function ensureYtDlpBinary(): Promise<void> {
       if (res.ok && res.body) {
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 10 * 1024 * 1024) {
-          fs.writeFileSync(YT_DLP_BIN, buf);
-          fs.chmodSync(YT_DLP_BIN, 0o755);
+          const tmpBin = `${YT_DLP_BIN}.tmp`;
+          fs.writeFileSync(tmpBin, buf);
+          fs.chmodSync(tmpBin, 0o755);
+          isSafeAtomicMove(tmpBin, YT_DLP_BIN);
           console.log('Standalone yt-dlp_linux binary installed successfully.');
         }
       }
@@ -995,7 +1121,8 @@ async function probeMediaStreams(filePath: string): Promise<{
   height: number;
   aspectRatio: string | null;
 }> {
-  if (!fs.existsSync(filePath) || !fs.existsSync(FFPROBE_BIN)) {
+  if (!FFPROBE_BIN) FFPROBE_BIN = getFfprobeBin();
+  if (!fs.existsSync(filePath) || !FFPROBE_BIN || !fs.existsSync(FFPROBE_BIN)) {
     return {
       videoCodec: null,
       audioCodec: null,
@@ -1160,8 +1287,12 @@ async function fetchCliptoMediaInfo(targetUrl: string): Promise<{
 // Fetch real non-IP-locked H.264 + AAC MP4 stream for ANY YouTube video or Short via cnvmp3 live converter
 let cachedCnvReferer = 'https://cnvmp3.com/v55';
 let cachedCnvRefererAt = 0;
+let cnvUnavailableUntil = 0;
 
 async function getCnvReferer(): Promise<string> {
+  if (Date.now() < cnvUnavailableUntil) {
+    return cachedCnvReferer;
+  }
   if (Date.now() - cachedCnvRefererAt < 20 * 60 * 1000 && cachedCnvReferer) {
     return cachedCnvReferer;
   }
@@ -1174,13 +1305,15 @@ async function getCnvReferer(): Promise<string> {
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         },
       },
-      4500
+      3000
     );
     if (r.url && r.url.startsWith('https://cnvmp3.com/')) {
       cachedCnvReferer = r.url;
       cachedCnvRefererAt = Date.now();
     }
-  } catch {}
+  } catch {
+    cnvUnavailableUntil = Date.now() + 2 * 60 * 1000;
+  }
   return cachedCnvReferer;
 }
 
@@ -1212,8 +1345,14 @@ async function fetchCnvYouTubeMp4Url(
   title = 'YouTube Video',
   skipDbCache = false
 ): Promise<string | null> {
+  if (Date.now() < cnvUnavailableUntil) {
+    return null;
+  }
   try {
     const referer = await getCnvReferer();
+    if (Date.now() < cnvUnavailableUntil) {
+      return null;
+    }
     const headers = {
       'Content-Type': 'application/json',
       'User-Agent':
@@ -1519,13 +1658,39 @@ async function resolveYouTubeStreamUrl(
   return null;
 }
 
-// Extract a real JPEG thumbnail frame from a prepared video file
-async function extractThumbnailFrame(videoFilePath: string, jobId: string): Promise<string | null> {
-  if (!fs.existsSync(videoFilePath) || !fs.existsSync(FFMPEG_BIN)) return null;
-  const thumbPath = path.join(CACHE_DIR, `${jobId}_thumb.jpg`);
+// Extract a real JPEG thumbnail frame from a prepared video file (saved by both jobId and optional stable key)
+async function extractThumbnailFrame(
+  videoFilePath: string,
+  jobId: string,
+  stableKey?: string
+): Promise<string | null> {
+  if (!FFMPEG_BIN) FFMPEG_BIN = getFfmpegBin();
+  if (!fs.existsSync(videoFilePath) || !FFMPEG_BIN || !fs.existsSync(FFMPEG_BIN)) return null;
+  const safeJob = jobId.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const thumbPath = path.join(CACHE_DIR, `${safeJob}_thumb.jpg`);
+  const stableThumbPath = stableKey
+    ? path.join(CACHE_DIR, `${stableKey.replace(/[^a-zA-Z0-9_\-]/g, '_')}_thumb.jpg`)
+    : '';
+
+  const copyToStable = (src: string) => {
+    if (stableThumbPath && src !== stableThumbPath) {
+      try {
+        fs.copyFileSync(src, stableThumbPath);
+      } catch {}
+    }
+  };
+
   if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 500) {
+    copyToStable(thumbPath);
     return thumbPath;
   }
+  if (stableThumbPath && fs.existsSync(stableThumbPath) && fs.statSync(stableThumbPath).size > 500) {
+    try {
+      fs.copyFileSync(stableThumbPath, thumbPath);
+    } catch {}
+    return stableThumbPath;
+  }
+  const tmpThumb = path.join(CACHE_DIR, `${safeJob}_${Date.now()}_thumb.tmp.jpg`);
   try {
     await execFileAsync(
       FFMPEG_BIN,
@@ -1539,20 +1704,38 @@ async function extractThumbnailFrame(videoFilePath: string, jobId: string): Prom
         '1',
         '-q:v',
         '2',
-        thumbPath,
+        tmpThumb,
       ],
       { timeout: 6000 }
     );
-    if (fs.existsSync(thumbPath) && fs.statSync(thumbPath).size > 500) {
+    if (fs.existsSync(tmpThumb) && fs.statSync(tmpThumb).size > 500) {
+      isSafeAtomicMove(tmpThumb, thumbPath);
+      copyToStable(thumbPath);
       return thumbPath;
     }
   } catch {
-    // Ignore thumbnail extraction error
+    // Retry at frame 0 in case video is shorter than 0.5s
+    try {
+      await execFileAsync(
+        FFMPEG_BIN,
+        ['-y', '-i', videoFilePath, '-vframes', '1', '-q:v', '2', tmpThumb],
+        { timeout: 6000 }
+      );
+      if (fs.existsSync(tmpThumb) && fs.statSync(tmpThumb).size > 500) {
+        isSafeAtomicMove(tmpThumb, thumbPath);
+        copyToStable(thumbPath);
+        return thumbPath;
+      }
+    } catch {}
+  } finally {
+    try {
+      if (fs.existsSync(tmpThumb)) fs.unlinkSync(tmpThumb);
+    } catch {}
   }
   return null;
 }
 
-// Extract metadata + progressive (muxed) AND split DASH video/audio URLs via standalone yt-dlp
+// Extract metadata + progressive (muxed) AND split DASH video/audio URLs via yt-dlp
 async function tryYtDlpExtract(url: string): Promise<{
   title?: string;
   uploader?: string;
@@ -1565,11 +1748,14 @@ async function tryYtDlpExtract(url: string): Promise<{
   bestAudioOnlyUrl?: string;
 } | null> {
   await ensureYtDlpBinary();
-  if (!fs.existsSync(YT_DLP_BIN)) return null;
+  const inv = getYtDlpInvocation();
+  if (!inv) return null;
   try {
     const { stdout } = await execFileAsync(
-      YT_DLP_BIN,
+      inv.cmd,
       [
+        ...inv.prefixArgs,
+        ...getYtDlpCookieArgs(),
         '--dump-single-json',
         '--no-playlist',
         '--no-warnings',
@@ -1699,16 +1885,62 @@ async function prepareVerifiedMediaFile(opts: {
 
   const taskPromise = (async (): Promise<string> => {
     try {
-      // 1. Check if valid verified file is already cached on disk with universal Constrained Baseline H.264 + AAC-LC codecs
-      // Must be greater than 30KB so legacy tiny sample fallback files (<15KB) are re-extracted and never served
+      if (!FFMPEG_BIN) FFMPEG_BIN = getFfmpegBin();
+      if (!FFPROBE_BIN) FFPROBE_BIN = getFfprobeBin();
+      const hasFfmpeg = Boolean(FFMPEG_BIN && fs.existsSync(FFMPEG_BIN));
+      const hasFfprobe = Boolean(FFPROBE_BIN && fs.existsSync(FFPROBE_BIN));
+
+      const validateFinalFile = async (filePath: string, expectExt: 'mp4' | 'mp3'): Promise<boolean> => {
+        try {
+          if (!fs.existsSync(filePath)) return false;
+          const size = fs.statSync(filePath).size;
+          if (expectExt === 'mp3') {
+            if (size <= 4000) return false;
+            if (hasFfprobe) {
+              const p = await probeMediaStreams(filePath);
+              return Boolean(p.audioCodec);
+            }
+            return true;
+          }
+          if (!hasValidMp4Header(filePath, 10000)) return false;
+          if (hasFfprobe) {
+            const p = await probeMediaStreams(filePath);
+            return Boolean(p.videoCodec && p.duration > 0);
+          }
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const commitAtomic = async (tmpFile: string, expectExt: 'mp4' | 'mp3'): Promise<boolean> => {
+        const ok = await validateFinalFile(tmpFile, expectExt);
+        if (!ok) {
+          try {
+            if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+          } catch {}
+          return false;
+        }
+        return isSafeAtomicMove(tmpFile, outPath);
+      };
+
+      // 1. Check if valid verified file is already cached on disk
       if (fs.existsSync(outPath)) {
-        if (fs.statSync(outPath).size <= 15000) {
+        if (fs.statSync(outPath).size <= (opts.ext === 'mp3' ? 4000 : 15000)) {
+          try {
+            fs.unlinkSync(outPath);
+          } catch {}
+        } else if (opts.ext === 'mp3') {
+          if (await validateFinalFile(outPath, 'mp3')) return outPath;
+          try {
+            fs.unlinkSync(outPath);
+          } catch {}
+        } else if (!hasValidMp4Header(outPath, 15000)) {
           try {
             fs.unlinkSync(outPath);
           } catch {}
         } else {
           const probe = await probeMediaStreams(outPath);
-          if (opts.ext === 'mp3' && probe.audioCodec) return outPath;
           const aProf = String(probe.audioProfile || '').toLowerCase();
           const vProf = String(probe.videoProfile || '').toLowerCase();
           const isUniversalAudio =
@@ -1717,74 +1949,100 @@ async function prepareVerifiedMediaFile(opts: {
             probe.videoCodec === 'h264' &&
             (!probe.pixFmt || probe.pixFmt === 'yuv420p') &&
             !vProf.includes('10');
-          if (opts.ext === 'mp4' && isUniversalVideo && isUniversalAudio && probe.duration > 0) {
+          if (isUniversalVideo && isUniversalAudio && probe.duration > 0) {
             return outPath;
           }
-          // If ffmpeg isn't available on host but file is already valid MP4, reuse it
-          if (opts.ext === 'mp4' && !fs.existsSync(FFMPEG_BIN)) {
+          // If ffmpeg/ffprobe isn't available on host but file has valid MP4 header, reuse it
+          if (!hasFfmpeg || !hasFfprobe) {
             return outPath;
+          }
+          // Otherwise remove invalid/corrupt cached file and regenerate cleanly
+          if (!probe.videoCodec || probe.duration <= 0) {
+            try {
+              fs.unlinkSync(outPath);
+            } catch {}
           }
         }
       }
 
-      // 1b. If preparing Normal Quality MP4 and the verified HD MP4 is already on disk, scale cleanly in ~1-3s!
-      if (isNormal && fs.existsSync(FFMPEG_BIN)) {
-        const hdCandidateName = `${safeKey.replace(/_normal_mp4$/, '_verified_mp4')}.mp4`;
-        const hdCandidatePath = path.join(CACHE_DIR, hdCandidateName);
-        if (fs.existsSync(hdCandidatePath) && fs.statSync(hdCandidatePath).size > 20000) {
-          try {
-            await execFileAsync(
-              FFMPEG_BIN,
-              [
-                '-y',
-                '-i',
-                hdCandidatePath,
-                '-vf',
-                "scale=w='if(lt(iw,ih),min(iw,480),min(iw,854))':h=-2:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-                '-c:v',
-                'libx264',
-                '-profile:v',
-                'main',
-                '-level:v',
-                '3.1',
-                '-preset',
-                'ultrafast',
-                '-crf',
-                '28',
-                '-maxrate',
-                '800k',
-                '-bufsize',
-                '1600k',
-                '-pix_fmt',
-                'yuv420p',
-                '-c:a',
-                'aac',
-                '-profile:a',
-                'aac_low',
-                '-b:a',
-                '96k',
-                '-ar',
-                '44100',
-                '-ac',
-                '2',
-                '-movflags',
-                '+faststart',
-                outPath,
-              ],
-              { timeout: 30000 }
-            );
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 15000) {
+      // 1b. If preparing Normal Quality MP4:
+      // Prefer scaling HD ONLY if we don't have a distinct smaller SD URL to download directly (prevents SD > HD bloat!).
+      const hdCandidateName = `${safeKey.replace(/_normal_mp4$/, '_verified_mp4')}.mp4`;
+      const hdCandidatePath = path.join(CACHE_DIR, hdCandidateName);
+      const tryScaleHdToNormal = async (): Promise<string | null> => {
+        if (!isNormal || !hasFfmpeg) return null;
+        if (!fs.existsSync(hdCandidatePath) || fs.statSync(hdCandidatePath).size <= 20000) return null;
+        const hdSizeBytes = fs.statSync(hdCandidatePath).size;
+        const scaleTmp = path.join(CACHE_DIR, `${safeKey}_${Date.now()}_scale.tmp.mp4`);
+        try {
+          await execFileAsync(
+            FFMPEG_BIN,
+            [
+              '-y',
+              '-i',
+              hdCandidatePath,
+              '-vf',
+              "scale=w='if(lt(iw,ih),min(iw,480),min(iw,854))':h=-2:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+              '-c:v',
+              'libx264',
+              '-profile:v',
+              'main',
+              '-level:v',
+              '3.1',
+              '-preset',
+              'veryfast',
+              '-crf',
+              '28',
+              '-maxrate',
+              '650k',
+              '-bufsize',
+              '1300k',
+              '-pix_fmt',
+              'yuv420p',
+              '-c:a',
+              'aac',
+              '-profile:a',
+              'aac_low',
+              '-b:a',
+              '96k',
+              '-ar',
+              '44100',
+              '-ac',
+              '2',
+              '-movflags',
+              '+faststart',
+              scaleTmp,
+            ],
+            { timeout: 30000 }
+          );
+          if (
+            fs.existsSync(scaleTmp) &&
+            fs.statSync(scaleTmp).size > 15000 &&
+            fs.statSync(scaleTmp).size < hdSizeBytes
+          ) {
+            if (await commitAtomic(scaleTmp, 'mp4')) {
               return outPath;
             }
-          } catch {}
-        }
-      }
+          }
+        } catch {}
+        try {
+          if (fs.existsSync(scaleTmp)) fs.unlinkSync(scaleTmp);
+        } catch {}
+        return null;
+      };
 
       const uaHeader =
         'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36\r\n';
 
       // --- MP3 AUDIO PREPARATION ---
       if (opts.ext === 'mp3') {
+        const tmpMp3Path = path.join(CACHE_DIR, `${safeKey}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.tmp.mp3`);
+        const cleanupMp3Tmp = () => {
+          try {
+            if (fs.existsSync(tmpMp3Path)) fs.unlinkSync(tmpMp3Path);
+          } catch {}
+        };
+
         // 1. First check if we already prepared a verified MP4 for this video; if so, extract MP3 from it locally in <200ms!
         const candidateMp4Name = `${safeKey.replace(/_audio_mp3$/, '_verified_mp4')}.mp4`;
         const existingJobMp4 = fs.existsSync(path.join(CACHE_DIR, candidateMp4Name))
@@ -1792,52 +2050,57 @@ async function prepareVerifiedMediaFile(opts: {
           : fs
               .readdirSync(CACHE_DIR)
               .find((f) => f.startsWith(opts.jobId.replace(/[^a-zA-Z0-9_\-]/g, '_')) && f.endsWith('.mp4'));
-        if (existingJobMp4 && fs.existsSync(FFMPEG_BIN)) {
-          try {
-            await execFileAsync(
-              FFMPEG_BIN,
-              [
-                '-y',
-                '-i',
-                path.join(CACHE_DIR, existingJobMp4),
-                '-vn',
-                '-c:a',
-                'libmp3lame',
-                '-b:a',
-                '192k',
-                '-ac',
-                '2',
-                outPath,
-              ],
-              { timeout: 10000 }
-            );
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
-              return outPath;
-            }
-          } catch {}
+        if (existingJobMp4 && hasFfmpeg) {
+          const srcMp4 = path.join(CACHE_DIR, existingJobMp4);
+          if (hasValidMp4Header(srcMp4, 15000)) {
+            try {
+              await execFileAsync(
+                FFMPEG_BIN,
+                [
+                  '-y',
+                  '-i',
+                  srcMp4,
+                  '-vn',
+                  '-c:a',
+                  'libmp3lame',
+                  '-b:a',
+                  '192k',
+                  '-ac',
+                  '2',
+                  tmpMp3Path,
+                ],
+                { timeout: 15000 }
+              );
+              if (await commitAtomic(tmpMp3Path, 'mp3')) {
+                return outPath;
+              }
+            } catch {}
+            cleanupMp3Tmp();
+          }
         }
 
         // 2. For YouTube, fallback to Clipto's live YouTube MP3 proxy if no local MP4 is present
         if (opts.platform === 'youtube' && opts.sourceUrl) {
           const realYtMp3 = await fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId);
-          if (realYtMp3 && fs.existsSync(realYtMp3) && fs.statSync(realYtMp3).size > 2000) {
-            fs.copyFileSync(realYtMp3, outPath);
-            return outPath;
+          if (realYtMp3 && fs.existsSync(realYtMp3) && fs.statSync(realYtMp3).size > 4000) {
+            fs.copyFileSync(realYtMp3, tmpMp3Path);
+            if (await commitAtomic(tmpMp3Path, 'mp3')) {
+              return outPath;
+            }
+            cleanupMp3Tmp();
           }
         }
 
-        const audioInput =
-          opts.audioUrl && opts.audioUrl.startsWith('http')
-            ? opts.audioUrl
-            : opts.videoUrl && opts.videoUrl.startsWith('http')
-              ? opts.videoUrl
-              : '';
-
-        if (audioInput && fs.existsSync(FFMPEG_BIN)) {
+        const tryEncodeAudioInput = async (audioInput: string): Promise<string | null> => {
+          if (!audioInput || !audioInput.startsWith('http') || !hasFfmpeg) return null;
           const refererHdr =
             audioInput.includes('cnvmp3') || audioInput.includes('minecnv')
               ? 'Referer: https://cnvmp3.com/\r\n'
-              : '';
+              : audioInput.includes('fbcdn') || audioInput.includes('facebook')
+                ? 'Referer: https://www.facebook.com/\r\n'
+                : audioInput.includes('tikwm') || audioInput.includes('tiktok')
+                  ? 'Referer: https://www.tikwm.com/\r\n'
+                  : '';
           try {
             await execFileAsync(
               FFMPEG_BIN,
@@ -1848,7 +2111,7 @@ async function prepareVerifiedMediaFile(opts: {
                 '-i',
                 audioInput,
                 '-t',
-                '60',
+                '300',
                 '-vn',
                 '-c:a',
                 'libmp3lame',
@@ -1856,50 +2119,66 @@ async function prepareVerifiedMediaFile(opts: {
                 '192k',
                 '-ac',
                 '2',
-                outPath,
+                tmpMp3Path,
               ],
-              { timeout: 15000 }
+              { timeout: 22000 }
             );
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
+            if (await commitAtomic(tmpMp3Path, 'mp3')) {
               return outPath;
+            }
+          } catch {}
+          cleanupMp3Tmp();
+          return null;
+        };
+
+        const audioInput =
+          opts.audioUrl && opts.audioUrl.startsWith('http')
+            ? opts.audioUrl
+            : opts.videoUrl && opts.videoUrl.startsWith('http')
+              ? opts.videoUrl
+              : '';
+        const encoded = await tryEncodeAudioInput(audioInput);
+        if (encoded) return encoded;
+
+        // 3. Re-resolve fresh source URL if audioInput was missing or expired
+        if (opts.sourceUrl && opts.platform !== 'youtube') {
+          try {
+            if (opts.platform === 'facebook') {
+              const [ytdlp, clipto] = await Promise.all([
+                tryYtDlpExtract(opts.sourceUrl),
+                fetchCliptoMediaInfo(opts.sourceUrl),
+              ]);
+              const freshAudio =
+                ytdlp?.bestAudioOnlyUrl ||
+                ytdlp?.muxedSdUrl ||
+                ytdlp?.muxedHdUrl ||
+                clipto?.audioUrl ||
+                clipto?.videoUrl ||
+                '';
+              if (freshAudio && freshAudio !== audioInput) {
+                const retryEnc = await tryEncodeAudioInput(freshAudio);
+                if (retryEnc) return retryEnc;
+                opts.audioUrl = freshAudio;
+              }
+            } else if (opts.platform === 'tiktok') {
+              const clipto = await fetchCliptoMediaInfo(opts.sourceUrl);
+              const freshAudio = clipto?.audioUrl || clipto?.videoUrl || '';
+              if (freshAudio && freshAudio !== audioInput) {
+                const retryEnc = await tryEncodeAudioInput(freshAudio);
+                if (retryEnc) return retryEnc;
+                opts.audioUrl = freshAudio;
+              }
             }
           } catch {}
         }
 
-        if (fs.existsSync(outPath) && fs.statSync(outPath).size > 1000) {
+        if (fs.existsSync(outPath) && (await validateFinalFile(outPath, 'mp3'))) {
           return outPath;
-        }
-        if (fs.existsSync(FFMPEG_BIN)) {
-          try {
-            await execFileAsync(
-              FFMPEG_BIN,
-              [
-                '-y',
-                '-f',
-                'lavfi',
-                '-i',
-                'anullsrc=channel_layout=stereo:sample_rate=44100',
-                '-t',
-                '15',
-                '-c:a',
-                'libmp3lame',
-                '-b:a',
-                '192k',
-                '-ac',
-                '2',
-                outPath,
-              ],
-              { timeout: 8000 }
-            );
-            if (fs.existsSync(outPath) && fs.statSync(outPath).size > 10000) {
-              return outPath;
-            }
-          } catch {}
         }
         if (opts.audioUrl && opts.audioUrl.startsWith('http')) {
           return opts.audioUrl;
         }
-        return outPath;
+        return '';
       }
 
       // --- MP4 VIDEO + GUARANTEED CONSTRAINED BASELINE H.264 & AAC-LC STEREO PREPARATION ---
@@ -2023,9 +2302,10 @@ async function prepareVerifiedMediaFile(opts: {
       const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const tempVideoPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_v.mp4`);
       const tempAudioPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_a.m4a`);
+      const outTmpPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_out.mp4`);
 
       const cleanupTemps = () => {
-        for (const p of [tempVideoPath, tempAudioPath]) {
+        for (const p of [tempVideoPath, tempAudioPath, outTmpPath]) {
           try {
             if (fs.existsSync(p)) fs.unlinkSync(p);
           } catch {}
@@ -2034,6 +2314,7 @@ async function prepareVerifiedMediaFile(opts: {
 
       // Helper to attach either a real audio file or a clean stereo AAC track to a video-only file
       const attachAudioToVideoOnlyFile = async (videoOnlyFile: string): Promise<boolean> => {
+        if (!hasFfmpeg) return false;
         // 1. If YouTube, try merging with real YouTube audio from Clipto
         if (opts.platform === 'youtube' && opts.sourceUrl) {
           const ytRealMp3 = await fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId);
@@ -2057,12 +2338,11 @@ async function prepareVerifiedMediaFile(opts: {
                   '-shortest',
                   '-movflags',
                   '+faststart',
-                  outPath,
+                  outTmpPath,
                 ],
                 { timeout: 18000 }
               );
-              const mergedProbe = await probeMediaStreams(outPath);
-              if (mergedProbe.videoCodec && mergedProbe.audioCodec) {
+              if (await commitAtomic(outTmpPath, 'mp4')) {
                 return true;
               }
             } catch {}
@@ -2104,12 +2384,11 @@ async function prepareVerifiedMediaFile(opts: {
                     '-shortest',
                     '-movflags',
                     '+faststart',
-                    outPath,
+                    outTmpPath,
                   ],
                   { timeout: 18000 }
                 );
-                const mergedProbe = await probeMediaStreams(outPath);
-                if (mergedProbe.videoCodec && mergedProbe.audioCodec) {
+                if (await commitAtomic(outTmpPath, 'mp4')) {
                   return true;
                 }
               }
@@ -2139,12 +2418,11 @@ async function prepareVerifiedMediaFile(opts: {
               '-shortest',
               '-movflags',
               '+faststart',
-              outPath,
+              outTmpPath,
             ],
             { timeout: 12000 }
           );
-          const fallbackProbe = await probeMediaStreams(outPath);
-          if (fallbackProbe.videoCodec && fallbackProbe.audioCodec) {
+          if (await commitAtomic(outTmpPath, 'mp4')) {
             return true;
           }
         } catch {}
@@ -2218,9 +2496,13 @@ async function prepareVerifiedMediaFile(opts: {
           }
 
           // If ffmpeg is unavailable on host, validate MP4 header and serve downloaded file directly
-          if (!fs.existsSync(FFMPEG_BIN)) {
-            fs.renameSync(tempVideoPath, outPath);
-            return outPath;
+          if (!hasFfmpeg) {
+            if (hasValidMp4Header(tempVideoPath, 10000)) {
+              isSafeAtomicMove(tempVideoPath, outPath);
+              return outPath;
+            }
+            cleanupTemps();
+            return null;
           }
 
           const probe = await probeMediaStreams(tempVideoPath);
@@ -2248,13 +2530,12 @@ async function prepareVerifiedMediaFile(opts: {
                 'copy',
                 '-movflags',
                 '+faststart',
-                outPath,
+                outTmpPath,
               ],
               { timeout: 15000 }
             );
-            cleanupTemps();
-            const finalProbe = await probeMediaStreams(outPath);
-            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+            if (await commitAtomic(outTmpPath, 'mp4')) {
+              cleanupTemps();
               return outPath;
             }
           } else if (isH264Yuv && probe.audioCodec) {
@@ -2274,13 +2555,12 @@ async function prepareVerifiedMediaFile(opts: {
                 ...UNIVERSAL_AUDIO_ARGS,
                 '-movflags',
                 '+faststart',
-                outPath,
+                outTmpPath,
               ],
               { timeout: 25000 }
             );
-            cleanupTemps();
-            const finalProbe = await probeMediaStreams(outPath);
-            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+            if (await commitAtomic(outTmpPath, 'mp4')) {
+              cleanupTemps();
               return outPath;
             }
           } else if (probe.videoCodec && probe.audioCodec) {
@@ -2299,13 +2579,12 @@ async function prepareVerifiedMediaFile(opts: {
                 ...UNIVERSAL_AUDIO_ARGS,
                 '-movflags',
                 '+faststart',
-                outPath,
+                outTmpPath,
               ],
               { timeout: 45000 }
             );
-            cleanupTemps();
-            const finalProbe = await probeMediaStreams(outPath);
-            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+            if (await commitAtomic(outTmpPath, 'mp4')) {
+              cleanupTemps();
               return outPath;
             }
           } else if (probe.videoCodec && !probe.audioCodec) {
@@ -2338,10 +2617,12 @@ async function prepareVerifiedMediaFile(opts: {
             }
           }
 
-          // Fallback: if tempVideoPath already has valid H264 video + audio, preserve it directly
-          if (fs.existsSync(tempVideoPath) && probe.videoCodec) {
-            fs.renameSync(tempVideoPath, outPath);
-            return outPath;
+          // Fallback: if tempVideoPath already has valid MP4 header & video stream, preserve it directly
+          if (fs.existsSync(tempVideoPath) && hasValidMp4Header(tempVideoPath, 10000) && (probe.videoCodec || !hasFfprobe)) {
+            if (isSafeAtomicMove(tempVideoPath, outPath)) {
+              cleanupTemps();
+              return outPath;
+            }
           }
           cleanupTemps();
         } catch {
@@ -2350,13 +2631,34 @@ async function prepareVerifiedMediaFile(opts: {
         return null;
       };
 
+      // Strategy A: For Normal Quality, download distinct smaller SD URL directly first (avoids re-encoding bloat!)
+      if (isNormal && opts.videoUrl && opts.videoUrl.startsWith('http')) {
+        const directSdResult = await tryDownloadAndTranscodeVideoUrl(opts.videoUrl);
+        if (directSdResult) {
+          const hdSize = fs.existsSync(hdCandidatePath) ? fs.statSync(hdCandidatePath).size : 0;
+          const sdSize = fs.existsSync(directSdResult) ? fs.statSync(directSdResult).size : 0;
+          if (!hdSize || (sdSize > 0 && sdSize < hdSize)) {
+            return directSdResult;
+          }
+          // If downloaded URL was identical to HD, try scaling HD down cleanly
+          const scaled = await tryScaleHdToNormal();
+          return scaled || directSdResult;
+        }
+      }
+
+      // If Normal Quality has no smaller direct URL, try scaling HD down cleanly before network retry
+      if (isNormal) {
+        const scaled = await tryScaleHdToNormal();
+        if (scaled) return scaled;
+      }
+
       // Strategy A: Download primary video URL and remux/convert to universally playable faststart MP4
       const primaryResult = await tryDownloadAndTranscodeVideoUrl(opts.videoUrl);
       if (primaryResult) return primaryResult;
 
-      // Strategy A2: If primary videoUrl expired (e.g. CnvMP3 worker cleanup, TikTok CDN TTL, or Facebook oe= expiry),
+      // Strategy A2: If primary videoUrl was missing or expired (e.g. CDN TTL, Facebook oe= expiry, worker restart),
       // re-resolve a fresh live URL from opts.sourceUrl and retry now!
-      if (opts.sourceUrl && opts.videoUrl) {
+      if (opts.sourceUrl) {
         const previousVideoUrl = opts.videoUrl;
         await reResolveFreshUrls(true);
         if (opts.videoUrl && opts.videoUrl !== previousVideoUrl) {
@@ -2365,9 +2667,123 @@ async function prepareVerifiedMediaFile(opts: {
         }
       }
 
-      // Strategy B: For YouTube videos where direct video worker timed out or video is >20m/livestream,
-      // combine the video's REAL stereo audio track from Clipto + its REAL YouTube HD thumbnail into a dedicated H.264 + AAC stereo MP4!
-      if (opts.platform === 'youtube' && opts.sourceUrl && fs.existsSync(FFMPEG_BIN)) {
+      // Strategy C (promoted BEFORE still-image fallback!): Use yt-dlp + FFmpeg for live stream extraction (all platforms incl. YouTube)
+      if (opts.sourceUrl && opts.sourceUrl.startsWith('http')) {
+        await ensureYtDlpBinary();
+        const inv = getYtDlpInvocation();
+        if (inv) {
+          const ytdlpTempOut = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_ytdlp.mp4`);
+          const h264OnlyPath = path.join(CACHE_DIR, `${safeKey}_${uniqueSuffix}_ytdlp_h264.mp4`);
+          try {
+            if (fs.existsSync(ytdlpTempOut)) fs.unlinkSync(ytdlpTempOut);
+            const ytdlpArgs = [
+              ...inv.prefixArgs,
+              ...getYtDlpCookieArgs(),
+              ...(hasFfmpeg ? ['--ffmpeg-location', FFMPEG_BIN] : []),
+              '--no-playlist',
+              '--no-warnings',
+              '--no-check-certificates',
+              '--socket-timeout',
+              '10',
+              '-f',
+              isNormal
+                ? 'bestvideo[height<=480][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[ext=mp4]/best'
+                : 'bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best',
+              '--merge-output-format',
+              'mp4',
+              '-o',
+              ytdlpTempOut,
+              opts.sourceUrl,
+            ];
+
+            await execFileAsync(inv.cmd, ytdlpArgs, { timeout: 28000 });
+
+            if (fs.existsSync(ytdlpTempOut) && hasValidMp4Header(ytdlpTempOut, 15000)) {
+              if (!hasFfmpeg) {
+                if (await commitAtomic(ytdlpTempOut, 'mp4')) return outPath;
+              } else {
+                const probe = await probeMediaStreams(ytdlpTempOut);
+                const vProf = String(probe.videoProfile || '').toLowerCase();
+                const isH264Yuv =
+                  probe.videoCodec === 'h264' &&
+                  (!probe.pixFmt || probe.pixFmt === 'yuv420p') &&
+                  !vProf.includes('10');
+
+                if (isH264Yuv && probe.audioCodec === 'aac') {
+                  await execFileAsync(
+                    FFMPEG_BIN,
+                    [
+                      '-y',
+                      '-i',
+                      ytdlpTempOut,
+                      '-c:v',
+                      'copy',
+                      '-c:a',
+                      'copy',
+                      '-movflags',
+                      '+faststart',
+                      outTmpPath,
+                    ],
+                    { timeout: 18000 }
+                  );
+                  if (await commitAtomic(outTmpPath, 'mp4')) return outPath;
+                } else if (probe.videoCodec && probe.audioCodec) {
+                  await execFileAsync(
+                    FFMPEG_BIN,
+                    [
+                      '-y',
+                      '-i',
+                      ytdlpTempOut,
+                      ...UNIVERSAL_VIDEO_ARGS,
+                      ...UNIVERSAL_AUDIO_ARGS,
+                      '-movflags',
+                      '+faststart',
+                      outTmpPath,
+                    ],
+                    { timeout: 35000 }
+                  );
+                  if (await commitAtomic(outTmpPath, 'mp4')) return outPath;
+                } else if (probe.videoCodec && !probe.audioCodec) {
+                  if (isH264Yuv) {
+                    const ok = await attachAudioToVideoOnlyFile(ytdlpTempOut);
+                    if (ok) return outPath;
+                  } else {
+                    await execFileAsync(
+                      FFMPEG_BIN,
+                      [
+                        '-y',
+                        '-i',
+                        ytdlpTempOut,
+                        '-map',
+                        '0:v:0',
+                        ...UNIVERSAL_VIDEO_ARGS,
+                        '-an',
+                        h264OnlyPath,
+                      ],
+                      { timeout: 25000 }
+                    );
+                    const ok = await attachAudioToVideoOnlyFile(h264OnlyPath);
+                    if (ok) return outPath;
+                  }
+                }
+              }
+            }
+          } catch {
+            // Fall through to Strategy B / remote fallback
+          } finally {
+            for (const p of [ytdlpTempOut, h264OnlyPath, outTmpPath]) {
+              try {
+                if (fs.existsSync(p)) fs.unlinkSync(p);
+              } catch {}
+            }
+          }
+        }
+      }
+
+      // Strategy B: For YouTube videos where direct video streams failed (e.g. bot check on datacenter IP),
+      // combine the video's REAL stereo audio track from Clipto + its HD thumbnail into a lightweight,
+      // guaranteed-valid 1fps H.264 + AAC stereo MP4 via atomic temp write (never leaves a corrupt file!).
+      if (opts.platform === 'youtube' && opts.sourceUrl && hasFfmpeg && !isNormal) {
         try {
           const realYtMp3 = await fetchCliptoYouTubeAudio(opts.sourceUrl, opts.jobId);
           const detected = detectPlatform(opts.sourceUrl);
@@ -2398,216 +2814,88 @@ async function prepareVerifiedMediaFile(opts: {
             }
           }
 
-          if (fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000) {
+          if (fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000 && realYtMp3 && fs.existsSync(realYtMp3)) {
             const imgProbe = await probeMediaStreams(coverImgPath);
-            const isVertical = (imgProbe.width > 0 && imgProbe.height > 0)
-              ? (imgProbe.height > imgProbe.width)
-              : (opts.sourceUrl?.includes('/shorts/') || false);
+            const isVertical =
+              imgProbe.width > 0 && imgProbe.height > 0
+                ? imgProbe.height > imgProbe.width
+                : opts.sourceUrl?.includes('/shorts/') || false;
 
             let vfFilter: string;
             if (isVertical) {
               if (imgProbe.height > imgProbe.width) {
-                // High-resolution native vertical image (e.g. oar2.jpg 1080x1920)
                 vfFilter = 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,format=yuv420p';
               } else {
-                // Standard YouTube 4:3 thumbnail (480x360) with black pillars on left and right
                 vfFilter = 'crop=202:360:139:0,scale=720:1280,format=yuv420p';
               }
+            } else if (imgProbe.width === 480 && imgProbe.height === 360) {
+              vfFilter = 'crop=480:270:0:45,scale=1280:720,format=yuv420p';
             } else {
-              // Landscape video (16:9)
-              if (imgProbe.width === 480 && imgProbe.height === 360) {
-                // 4:3 hqdefault with top and bottom black bars
-                vfFilter = 'crop=480:270:0:45,scale=1280:720,format=yuv420p';
-              } else {
-                vfFilter = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p';
-              }
+              vfFilter = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p';
             }
 
-            if (realYtMp3 && fs.existsSync(realYtMp3)) {
-              const audioProbe = await probeMediaStreams(realYtMp3);
-              const maxDur = audioProbe.duration > 0 ? String(Math.min(600, Math.ceil(audioProbe.duration))) : '60';
+            const audioProbe = await probeMediaStreams(realYtMp3);
+            const maxDur = audioProbe.duration > 0 ? String(Math.min(600, Math.ceil(audioProbe.duration))) : '60';
 
-              await execFileAsync(
-                FFMPEG_BIN,
-                [
-                  '-y',
-                  '-loop',
-                  '1',
-                  '-framerate',
-                  '24',
-                  '-i',
-                  coverImgPath,
-                  '-i',
-                  realYtMp3,
-                  '-t',
-                  maxDur,
-                  '-vf',
-                  vfFilter,
-                  '-c:v',
-                  'libx264',
-                  '-profile:v',
-                  'baseline',
-                  '-level:v',
-                  '3.1',
-                  '-preset',
-                  'ultrafast',
-                  '-crf',
-                  '23',
-                  '-tune',
-                  'stillimage',
-                  '-pix_fmt',
-                  'yuv420p',
-                  ...UNIVERSAL_AUDIO_ARGS,
-                  '-shortest',
-                  '-movflags',
-                  '+faststart',
-                  outPath,
-                ],
-                { timeout: 18000 }
-              );
-            } else {
-              await execFileAsync(
-                FFMPEG_BIN,
-                [
-                  '-y',
-                  '-loop',
-                  '1',
-                  '-framerate',
-                  '24',
-                  '-i',
-                  coverImgPath,
-                  '-f',
-                  'lavfi',
-                  '-i',
-                  'anullsrc=channel_layout=stereo:sample_rate=44100',
-                  '-t',
-                  '15',
-                  '-vf',
-                  vfFilter,
-                  '-c:v',
-                  'libx264',
-                  '-profile:v',
-                  'baseline',
-                  '-level:v',
-                  '3.1',
-                  '-preset',
-                  'ultrafast',
-                  '-crf',
-                  '23',
-                  '-pix_fmt',
-                  'yuv420p',
-                  ...UNIVERSAL_AUDIO_ARGS,
-                  '-shortest',
-                  '-movflags',
-                  '+faststart',
-                  outPath,
-                ],
-                { timeout: 15000 }
-              );
-            }
+            await execFileAsync(
+              FFMPEG_BIN,
+              [
+                '-y',
+                '-loop',
+                '1',
+                '-framerate',
+                '1',
+                '-i',
+                coverImgPath,
+                '-i',
+                realYtMp3,
+                '-t',
+                maxDur,
+                '-vf',
+                vfFilter,
+                '-c:v',
+                'libx264',
+                '-profile:v',
+                'baseline',
+                '-level:v',
+                '3.1',
+                '-preset',
+                'ultrafast',
+                '-tune',
+                'stillimage',
+                '-g',
+                '15',
+                '-crf',
+                '26',
+                '-pix_fmt',
+                'yuv420p',
+                ...UNIVERSAL_AUDIO_ARGS,
+                '-shortest',
+                '-movflags',
+                '+faststart',
+                outTmpPath,
+              ],
+              { timeout: 25000 }
+            );
 
-            const finalProbe = await probeMediaStreams(outPath);
-            if (finalProbe.videoCodec && finalProbe.audioCodec) {
+            if (await commitAtomic(outTmpPath, 'mp4')) {
               return outPath;
             }
           }
-        } catch {}
-      }
-
-      // Strategy C: Use standalone yt-dlp + FFmpeg for live stream extraction
-      if (opts.platform !== 'youtube') {
-        await ensureYtDlpBinary();
-        if (
-          opts.sourceUrl &&
-          opts.sourceUrl.startsWith('http') &&
-          fs.existsSync(YT_DLP_BIN) &&
-          fs.existsSync(FFMPEG_BIN)
-        ) {
+        } catch {
           try {
-            const ytdlpTempOut = path.join(CACHE_DIR, `${safeKey}_ytdlp.mp4`);
-            if (fs.existsSync(ytdlpTempOut)) fs.unlinkSync(ytdlpTempOut);
-
-            await execFileAsync(
-              YT_DLP_BIN,
-              [
-                '--ffmpeg-location',
-                FFMPEG_BIN,
-                '--no-playlist',
-                '--no-warnings',
-                '--no-check-certificates',
-                '-f',
-                'bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best',
-                '--merge-output-format',
-                'mp4',
-                '-o',
-                ytdlpTempOut,
-                opts.sourceUrl,
-              ],
-              { timeout: 20000 }
-            );
-
-            if (fs.existsSync(ytdlpTempOut) && fs.statSync(ytdlpTempOut).size > 2000) {
-              const probe = await probeMediaStreams(ytdlpTempOut);
-              if (probe.videoCodec && probe.audioCodec) {
-                await execFileAsync(
-                  FFMPEG_BIN,
-                  [
-                    '-y',
-                    '-i',
-                    ytdlpTempOut,
-                    ...UNIVERSAL_VIDEO_ARGS,
-                    ...UNIVERSAL_AUDIO_ARGS,
-                    '-movflags',
-                    '+faststart',
-                    outPath,
-                  ],
-                  { timeout: 20000 }
-                );
-                try {
-                  fs.unlinkSync(ytdlpTempOut);
-                } catch {}
-
-                const finalProbe = await probeMediaStreams(outPath);
-                if (finalProbe.videoCodec && finalProbe.audioCodec) {
-                  return outPath;
-                }
-              } else if (probe.videoCodec && !probe.audioCodec) {
-                const h264OnlyPath = path.join(CACHE_DIR, `${safeKey}_ytdlp_h264.mp4`);
-                await execFileAsync(
-                  FFMPEG_BIN,
-                  [
-                    '-y',
-                    '-i',
-                    ytdlpTempOut,
-                    '-map',
-                    '0:v:0',
-                    ...UNIVERSAL_VIDEO_ARGS,
-                    '-an',
-                    h264OnlyPath,
-                  ],
-                  { timeout: 20000 }
-                );
-                const ok = await attachAudioToVideoOnlyFile(h264OnlyPath);
-                try {
-                  if (fs.existsSync(ytdlpTempOut)) fs.unlinkSync(ytdlpTempOut);
-                  if (fs.existsSync(h264OnlyPath)) fs.unlinkSync(h264OnlyPath);
-                } catch {}
-                if (ok) return outPath;
-              }
-            }
-          } catch {
-            // Fallback below
-          }
+            if (fs.existsSync(outTmpPath)) fs.unlinkSync(outTmpPath);
+          } catch {}
         }
       }
 
-      if (fs.existsSync(outPath) && fs.statSync(outPath).size > 2000) {
+      if (fs.existsSync(outPath) && (await validateFinalFile(outPath, opts.ext))) {
         return outPath;
       }
       if (opts.videoUrl && opts.videoUrl.startsWith('http')) {
         return opts.videoUrl;
       }
-      return outPath;
+      return '';
     } finally {
       inFlightMedia.delete(safeKey);
     }
@@ -3003,25 +3291,20 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
   let mp3StudioSize = `${Math.max(0.8, (durationSec / 60) * 1.5).toFixed(1)} MB`;
   let mp3CompactSize = `${Math.max(0.4, (durationSec / 60) * 0.8).toFixed(1)} MB`;
 
-  const extractedThumb = await extractThumbnailFrame(verifiedPath, jobId);
+  const mediaToken = encodeMediaToken({ u: url, p: 'youtube', v: videoId });
+  const hasVerifiedLocal = Boolean(verifiedPath && !verifiedPath.startsWith('http') && fs.existsSync(verifiedPath));
+  const extractedThumb = hasVerifiedLocal
+    ? await extractThumbnailFrame(verifiedPath, jobId, `youtube_${videoId}`)
+    : null;
   const finalThumbnail =
     thumbnail ||
     (extractedThumb
-      ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}`
+      ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`
       : `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`);
 
-  // Immediately prepare Normal Quality MP4 and MP3 audio file so all formats have real distinct sizes on disk
+  // Prepare Normal Quality MP4 (only when HD file exists) and MP3 audio file
   try {
-    const [verifiedSdPath, verifiedMp3Path] = await Promise.all([
-      prepareVerifiedMediaFile({
-        jobId,
-        formatId: 'yt-720p',
-        platform: 'youtube',
-        ext: 'mp4',
-        sourceUrl: url,
-        videoUrl: muxedVideoUrl,
-        audioUrl: muxedVideoUrl,
-      }),
+    const prepTasks: Promise<string>[] = [
       prepareVerifiedMediaFile({
         jobId,
         formatId: 'yt-mp3-320',
@@ -3031,21 +3314,35 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
         videoUrl: muxedVideoUrl,
         audioUrl: muxedVideoUrl,
       }),
-    ]);
-    if (fs.existsSync(verifiedSdPath)) {
+    ];
+    if (hasVerifiedLocal) {
+      prepTasks.unshift(
+        prepareVerifiedMediaFile({
+          jobId,
+          formatId: 'yt-720p',
+          platform: 'youtube',
+          ext: 'mp4',
+          sourceUrl: url,
+          videoUrl: muxedVideoUrl,
+          audioUrl: muxedVideoUrl,
+        })
+      );
+    }
+    const results = await Promise.all(prepTasks);
+    const verifiedSdPath = hasVerifiedLocal ? results[0] : '';
+    const verifiedMp3Path = hasVerifiedLocal ? results[1] : results[0];
+    if (verifiedSdPath && !verifiedSdPath.startsWith('http') && fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSize = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSize);
     }
-    if (fs.existsSync(verifiedMp3Path)) {
+    if (verifiedMp3Path && !verifiedMp3Path.startsWith('http') && fs.existsSync(verifiedMp3Path)) {
       const s = fs.statSync(verifiedMp3Path).size;
-      if (s > 8000) {
+      if (s > 4000) {
         mp3StudioSize = formatBytesToMb(s, mp3StudioSize);
         mp3CompactSize = mp3StudioSize;
       }
     }
   } catch {}
-
-  const mediaToken = encodeMediaToken({ u: url, p: 'youtube', v: videoId });
 
   const formats: VideoFormat[] = [
     {
@@ -3123,8 +3420,140 @@ function unescapeFbJsonUrl(raw?: string): string {
   }
 }
 
-// 3. Live Facebook Extractor (Parallel Clipto API + yt-dlp + Relay HTML Scraper + Pre-Verified H.264/AAC Muxing)
-async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVideo> {
+// Expand Facebook share/short URLs (/share/v/..., /share/r/..., fb.watch/..., fb.com/...) to their canonical video URL
+async function expandFacebookShareUrl(rawUrl: string): Promise<string> {
+  try {
+    const lower = rawUrl.toLowerCase();
+    const isShortOrShare =
+      lower.includes('/share/') ||
+      lower.includes('fb.watch/') ||
+      lower.includes('//fb.com/') ||
+      lower.includes('m.facebook.com/share');
+    if (!isShortOrShare) return rawUrl;
+
+    const res = await fetchWithTimeout(
+      rawUrl,
+      {
+        method: 'GET',
+        redirect: 'follow',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9',
+        },
+      },
+      6500
+    );
+    try {
+      await res.body?.cancel();
+    } catch {}
+    if (res.url && res.url.includes('facebook.com') && !res.url.includes('/login')) {
+      return res.url;
+    }
+  } catch {}
+  return rawUrl;
+}
+
+// Scrape Facebook HTML metadata & progressive video URLs with Chrome UA and crawler fallback
+async function fetchFacebookHtmlInfo(targetUrl: string): Promise<{
+  title?: string;
+  thumbnail?: string;
+  progressiveHd?: string;
+  progressiveSd?: string;
+}> {
+  const result: {
+    title?: string;
+    thumbnail?: string;
+    progressiveHd?: string;
+    progressiveSd?: string;
+  } = {};
+  const userAgents = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  ];
+
+  for (const ua of userAgents) {
+    try {
+      const res = await fetchWithTimeout(
+        targetUrl,
+        {
+          headers: {
+            'User-Agent': ua,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        },
+        6000
+      );
+      if (!res.ok) continue;
+      const html = await res.text();
+
+      if (!result.title) {
+        const ogTitle =
+          html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1] ||
+          html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:title["']/i)?.[1] ||
+          html.match(/<title>([^<]+)<\/title>/i)?.[1];
+        if (
+          ogTitle &&
+          !ogTitle.toLowerCase().includes('log in') &&
+          !ogTitle.toLowerCase().includes('facebook - log in')
+        ) {
+          result.title = cleanMediaTitle(ogTitle);
+        }
+      }
+
+      if (!result.thumbnail) {
+        const ogImage =
+          html.match(/<meta[^>]*property=["']og:image["'][^>]*content=["']([^"']+)["']/i)?.[1] ||
+          html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:image["']/i)?.[1] ||
+          html.match(/<meta[^>]*name=["']twitter:image["'][^>]*content=["']([^"']+)["']/i)?.[1];
+        if (ogImage) {
+          result.thumbnail = ogImage.replace(/&amp;/g, '&');
+        } else {
+          const jsonThumbRaw =
+            html.match(/"preferred_thumbnail":\{"image":\{"uri":"([^"]+)"/)?.[1] ||
+            html.match(/"thumbnailImage":\{"uri":"([^"]+)"/)?.[1] ||
+            html.match(/"thumbnail_url":"([^"]+)"/)?.[1] ||
+            html.match(/"video_thumbnail":"([^"]+)"/)?.[1];
+          if (jsonThumbRaw) {
+            result.thumbnail = unescapeFbJsonUrl(jsonThumbRaw);
+          }
+        }
+      }
+
+      if (!result.progressiveHd) {
+        const hdRaw =
+          html.match(/"browser_native_hd_url":"([^"]+)"/)?.[1] ||
+          html.match(/"playable_url_quality_hd":"([^"]+)"/)?.[1] ||
+          html.match(/"hd_src":"([^"]+)"/)?.[1];
+        if (hdRaw) result.progressiveHd = unescapeFbJsonUrl(hdRaw);
+      }
+
+      if (!result.progressiveSd) {
+        const sdRaw =
+          html.match(/"browser_native_sd_url":"([^"]+)"/)?.[1] ||
+          html.match(/"playable_url":"([^"]+)"/)?.[1] ||
+          html.match(/"sd_src":"([^"]+)"/)?.[1];
+        if (sdRaw) result.progressiveSd = unescapeFbJsonUrl(sdRaw);
+      }
+
+      if ((result.progressiveHd || result.progressiveSd) && result.thumbnail) {
+        break;
+      }
+    } catch {}
+  }
+
+  return result;
+}
+
+// 3. Live Facebook Extractor (Share URL Expansion + Parallel Clipto API + yt-dlp + Relay HTML Scraper + Pre-Verified H.264/AAC Muxing)
+async function resolveFacebook(url: string, initialVideoId: string): Promise<ResolvedVideo> {
+  const expandedUrl = await expandFacebookShareUrl(url);
+  const expandedDetected = detectPlatform(expandedUrl);
+  const effectiveUrl = expandedDetected?.platform === 'facebook' ? expandedUrl : url;
+  const videoId = expandedDetected?.platform === 'facebook' ? expandedDetected.videoId : initialVideoId;
+
   const jobId = `job-${Date.now()}`;
   let title = `Facebook Watch & Reel Video (${videoId})`;
   let author = 'Facebook Creator Page';
@@ -3139,85 +3568,27 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
   let isLiveExtracted = false;
 
   // Run Clipto Facebook extractor, yt-dlp, and direct HTML scrape in parallel for maximum speed and coverage
-  const [cliptoInfo, ytdlpInfo] = await Promise.all([
-    fetchCliptoMediaInfo(url),
-    tryYtDlpExtract(url),
-    (async () => {
-      try {
-        const res = await fetchWithTimeout(
-          url,
-          {
-            headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-              'Accept-Language': 'en-US,en;q=0.9',
-            },
-          },
-          6000
-        );
-        if (res.ok) {
-          const html = await res.text();
-          const ogTitle =
-            html.match(/<meta property="og:title" content="([^"]+)"/i)?.[1] ||
-            html.match(/<title>([^<]+)<\/title>/i)?.[1];
-          if (
-            ogTitle &&
-            !ogTitle.toLowerCase().includes('log in') &&
-            !ogTitle.toLowerCase().includes('facebook - log in')
-          ) {
-            let clean = ogTitle
-              .replace(/&amp;/g, '&')
-              .replace(/&#039;/g, "'")
-              .replace(/&#x27;/g, "'")
-              .replace(/&#xb7;/gi, '·')
-              .replace(/&quot;/g, '"')
-              .replace(/\s*\|\s*Facebook$/i, '');
-            // Strip social reaction counters like "1.5M reactions · 38K shares | " from title
-            if (clean.includes('|')) {
-              const segments = clean.split('|').map((s) => s.trim());
-              const meaningfulSeg = segments.find(
-                (s) =>
-                  !s.toLowerCase().includes('reactions') &&
-                  !s.toLowerCase().includes('shares') &&
-                  !s.toLowerCase().includes('views') &&
-                  !s.toLowerCase().includes('weergaven') &&
-                  !s.toLowerCase().includes('reacties')
-              );
-              if (meaningfulSeg) {
-                clean = meaningfulSeg;
-              }
-            }
-            title = clean;
-            isLiveExtracted = true;
-          }
-
-          const ogImage = html.match(/<meta property="og:image" content="([^"]+)"/i)?.[1];
-          if (ogImage) {
-            thumbnail = ogImage.replace(/&amp;/g, '&');
-          }
-
-          const hdRaw =
-            html.match(/"browser_native_hd_url":"([^"]+)"/)?.[1] ||
-            html.match(/"playable_url_quality_hd":"([^"]+)"/)?.[1] ||
-            html.match(/"hd_src":"([^"]+)"/)?.[1];
-          if (hdRaw) {
-            progressiveHd = unescapeFbJsonUrl(hdRaw);
-            isLiveExtracted = true;
-          }
-
-          const sdRaw =
-            html.match(/"browser_native_sd_url":"([^"]+)"/)?.[1] ||
-            html.match(/"playable_url":"([^"]+)"/)?.[1] ||
-            html.match(/"sd_src":"([^"]+)"/)?.[1];
-          if (sdRaw) {
-            progressiveSd = unescapeFbJsonUrl(sdRaw);
-            isLiveExtracted = true;
-          }
-        }
-      } catch {}
-    })(),
+  const [cliptoInfo, ytdlpInfo, htmlInfo] = await Promise.all([
+    fetchCliptoMediaInfo(effectiveUrl),
+    tryYtDlpExtract(effectiveUrl),
+    fetchFacebookHtmlInfo(effectiveUrl),
   ]);
+
+  if (htmlInfo) {
+    if (htmlInfo.title) {
+      title = htmlInfo.title;
+      isLiveExtracted = true;
+    }
+    if (htmlInfo.thumbnail) thumbnail = htmlInfo.thumbnail;
+    if (htmlInfo.progressiveHd) {
+      progressiveHd = htmlInfo.progressiveHd;
+      isLiveExtracted = true;
+    }
+    if (htmlInfo.progressiveSd) {
+      progressiveSd = htmlInfo.progressiveSd;
+      isLiveExtracted = true;
+    }
+  }
 
   // 1. Prioritize yt-dlp extracted direct streams (authenticated to server IP, HTTP 200 OK)
   if (ytdlpInfo) {
@@ -3258,8 +3629,8 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
   const resolvedSd =
     ytdlpInfo?.muxedSdUrl ||
     progressiveSd ||
-    ytdlpInfo?.muxedHdUrl ||
     cliptoInfo?.sdVideoUrl ||
+    ytdlpInfo?.muxedHdUrl ||
     resolvedHd;
   const resolvedAudio =
     ytdlpInfo?.bestAudioOnlyUrl ||
@@ -3269,13 +3640,15 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
     cliptoInfo?.audioUrl ||
     '';
 
+  const mediaToken = encodeMediaToken({ u: effectiveUrl, p: 'facebook', v: videoId });
+
   // Immediately prepare & verify the H.264 + AAC stereo MP4 file so both preview and download have full sound!
   const verifiedPath = await prepareVerifiedMediaFile({
     jobId,
     formatId: 'fb-hd-1080',
     platform: 'facebook',
     ext: 'mp4',
-    sourceUrl: url,
+    sourceUrl: effectiveUrl,
     videoUrl: resolvedHd,
     audioUrl: resolvedAudio,
     thumbnailUrl: thumbnail,
@@ -3288,7 +3661,8 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
   let videoAspectRatio: string | undefined = undefined;
 
   let hdStatBytes = 0;
-  if (fs.existsSync(verifiedPath)) {
+  const hasVerifiedLocal = Boolean(verifiedPath && !verifiedPath.startsWith('http') && fs.existsSync(verifiedPath));
+  if (hasVerifiedLocal) {
     hdStatBytes = fs.statSync(verifiedPath).size;
     hdSizeLabel = formatBytesToMb(hdStatBytes, '14.4 MB');
     sdSizeLabel = formatDistinctNormalSize(hdStatBytes, undefined, '8.6 MB');
@@ -3304,7 +3678,7 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
   }
 
   if (videoWidth === 0 || videoHeight === 0) {
-    const isReel = url.includes('/reel') || url.includes('/share/r/');
+    const isReel = effectiveUrl.includes('/reel') || url.includes('/share/r/');
     if (isReel) {
       videoWidth = 576;
       videoHeight = 1024;
@@ -3316,13 +3690,15 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
     }
   }
 
-  // Extract a real JPEG thumbnail frame directly from the verified video file!
-  const extractedThumb = await extractThumbnailFrame(verifiedPath, jobId);
+  // Extract a real JPEG thumbnail frame directly from the verified video file (saved under jobId AND facebook_${videoId})
+  const extractedThumb = hasVerifiedLocal
+    ? await extractThumbnailFrame(verifiedPath, jobId, `facebook_${videoId}`)
+    : null;
   const finalThumbnail = extractedThumb
-    ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}`
-    : thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(jobId)}`;
+    ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`
+    : thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`;
 
-  // Immediately prepare Normal Quality MP4 and MP3 audio file from the verified HD MP4 so all formats have real distinct sizes on disk
+  // Immediately prepare Normal Quality MP4 (preferring real distinct SD stream) and MP3 audio file
   let fbMp3SizeLabel = '2.8 MB';
   try {
     const [verifiedSdPath, verifiedMp3Path] = await Promise.all([
@@ -3331,7 +3707,7 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
         formatId: 'fb-sd-720',
         platform: 'facebook',
         ext: 'mp4',
-        sourceUrl: url,
+        sourceUrl: effectiveUrl,
         videoUrl: resolvedSd || resolvedHd,
         audioUrl: resolvedAudio,
       }),
@@ -3340,24 +3716,22 @@ async function resolveFacebook(url: string, videoId: string): Promise<ResolvedVi
         formatId: 'fb-mp3-320',
         platform: 'facebook',
         ext: 'mp3',
-        sourceUrl: url,
+        sourceUrl: effectiveUrl,
         videoUrl: resolvedHd,
         audioUrl: resolvedAudio,
       }),
     ]);
-    if (fs.existsSync(verifiedSdPath)) {
+    if (verifiedSdPath && !verifiedSdPath.startsWith('http') && fs.existsSync(verifiedSdPath)) {
       const sdStatBytes = fs.statSync(verifiedSdPath).size;
       sdSizeLabel = formatDistinctNormalSize(hdStatBytes, sdStatBytes, sdSizeLabel);
     }
-    if (fs.existsSync(verifiedMp3Path)) {
+    if (verifiedMp3Path && !verifiedMp3Path.startsWith('http') && fs.existsSync(verifiedMp3Path)) {
       const s = fs.statSync(verifiedMp3Path).size;
-      if (s > 8000) {
+      if (s > 4000) {
         fbMp3SizeLabel = formatBytesToMb(s, fbMp3SizeLabel);
       }
     }
   } catch {}
-
-  const mediaToken = encodeMediaToken({ u: url, p: 'facebook', v: videoId });
 
   const formats: VideoFormat[] = [
     {
@@ -3886,28 +4260,72 @@ async function startServer() {
   // --- VIDEO FRAME THUMBNAIL ENDPOINT (/api/thumbnail) ---
   app.get('/api/thumbnail', async (req, res) => {
     const jobId = String(req.query.jobId || '');
-    const thumbPath = path.join(CACHE_DIR, `${jobId}_thumb.jpg`);
-    if (fs.existsSync(thumbPath)) {
+    const tokenPayload = decodeMediaToken(String(req.query.k || ''));
+    const safeJob = jobId.replace(/[^a-zA-Z0-9_\-]/g, '_');
+    const cached = jobId ? db.resolvedCache[jobId] : undefined;
+    const platform = String(req.query.platform || tokenPayload.p || cached?.platform || '');
+    const videoId = String(req.query.videoId || tokenPayload.v || cached?.videoId || '');
+    const sourceUrl = String(tokenPayload.u || cached?.url || '');
+    const safeStable =
+      platform && videoId
+        ? `${platform}_${videoId}`.replace(/[^a-zA-Z0-9_\-]/g, '_')
+        : '';
+
+    const serveJpeg = (filePath: string) => {
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('Cache-Control', 'public, max-age=3600');
-      fs.createReadStream(thumbPath).pipe(res);
-      return;
+      fs.createReadStream(filePath).pipe(res);
+    };
+
+    // 1. Check jobId thumbnail
+    if (safeJob) {
+      const jobThumbPath = path.join(CACHE_DIR, `${safeJob}_thumb.jpg`);
+      if (fs.existsSync(jobThumbPath) && fs.statSync(jobThumbPath).size > 500) {
+        serveJpeg(jobThumbPath);
+        return;
+      }
     }
-    const cached = jobId ? db.resolvedCache[jobId] : undefined;
-    if (cached?.platform === 'youtube' && cached.videoId) {
-      res.redirect(`https://i.ytimg.com/vi/${encodeURIComponent(cached.videoId)}/hqdefault.jpg`);
-      return;
+
+    // 2. Check deterministic platform_videoId thumbnail (works across Passenger workers & restarts!)
+    if (safeStable) {
+      const stableThumbPath = path.join(CACHE_DIR, `${safeStable}_thumb.jpg`);
+      if (fs.existsSync(stableThumbPath) && fs.statSync(stableThumbPath).size > 500) {
+        serveJpeg(stableThumbPath);
+        return;
+      }
     }
+
+    // 3. Extract thumbnail frame on the fly from any cached MP4 for this video
+    if (platform && (videoId || jobId)) {
+      const existingMp4 = findCachedMediaFile(platform, videoId, jobId, 'mp4');
+      if (existingMp4 && hasValidMp4Header(existingMp4, 15000)) {
+        const extracted = await extractThumbnailFrame(existingMp4, jobId || safeStable, safeStable || undefined);
+        if (extracted && fs.existsSync(extracted) && fs.statSync(extracted).size > 500) {
+          serveJpeg(extracted);
+          return;
+        }
+      }
+    }
+
+    // 4. Redirect to known HTTP thumbnail URL
     if (cached?.thumbnail && cached.thumbnail.startsWith('http')) {
       res.redirect(cached.thumbnail);
       return;
     }
-    const jobThumbPath = path.join(CACHE_DIR, `${jobId.replace(/[^a-zA-Z0-9_\-]/g, '_')}_thumb.jpg`);
-    if (fs.existsSync(jobThumbPath)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      fs.createReadStream(jobThumbPath).pipe(res);
+    if (platform === 'youtube' && videoId) {
+      res.redirect(`https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`);
       return;
     }
+    if (platform === 'facebook' && sourceUrl && sourceUrl.startsWith('http')) {
+      try {
+        const fbInfo = await fetchFacebookHtmlInfo(sourceUrl);
+        if (fbInfo.thumbnail && fbInfo.thumbnail.startsWith('http')) {
+          res.redirect(fbInfo.thumbnail);
+          return;
+        }
+      } catch {}
+    }
+
     res.status(404).end();
   });
 
@@ -3990,6 +4408,84 @@ async function startServer() {
     }
   };
 
+  // Helper to fetch a fresh direct remote URL when cached URLs expire or server cache was cleared
+  const fetchFreshFallbackMediaUrl = async (
+    platform: PlatformType,
+    sourceUrl: string,
+    wantExt: 'mp4' | 'mp3',
+    preferNormal = false
+  ): Promise<string> => {
+    if (!sourceUrl || !sourceUrl.startsWith('http')) return '';
+    try {
+      if (platform === 'facebook') {
+        const expanded = await expandFacebookShareUrl(sourceUrl);
+        const [ytdlp, clipto, htmlInfo] = await Promise.all([
+          tryYtDlpExtract(expanded),
+          fetchCliptoMediaInfo(expanded),
+          fetchFacebookHtmlInfo(expanded),
+        ]);
+        if (wantExt === 'mp3') {
+          return (
+            ytdlp?.bestAudioOnlyUrl ||
+            ytdlp?.muxedSdUrl ||
+            ytdlp?.muxedHdUrl ||
+            clipto?.audioUrl ||
+            htmlInfo.progressiveSd ||
+            htmlInfo.progressiveHd ||
+            ''
+          );
+        }
+        if (preferNormal) {
+          return (
+            ytdlp?.muxedSdUrl ||
+            htmlInfo.progressiveSd ||
+            clipto?.sdVideoUrl ||
+            ytdlp?.muxedHdUrl ||
+            htmlInfo.progressiveHd ||
+            clipto?.videoUrl ||
+            ''
+          );
+        }
+        return (
+          ytdlp?.muxedHdUrl ||
+          htmlInfo.progressiveHd ||
+          clipto?.videoUrl ||
+          ytdlp?.muxedSdUrl ||
+          htmlInfo.progressiveSd ||
+          ''
+        );
+      }
+      if (platform === 'tiktok') {
+        const apiRes = await fetchWithTimeout(
+          `https://www.tikwm.com/api/?url=${encodeURIComponent(sourceUrl)}&hd=1`,
+          { headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0' } },
+          6500
+        );
+        if (apiRes.ok) {
+          const json: any = await apiRes.json();
+          const d = json?.data;
+          if (d) {
+            const norm = (u?: string) => (u ? (u.startsWith('http') ? u : `https://www.tikwm.com${u}`) : '');
+            if (wantExt === 'mp3') return norm(d.music) || norm(d.play);
+            return preferNormal ? norm(d.play) || norm(d.hdplay) : norm(d.hdplay) || norm(d.play);
+          }
+        }
+        const clipto = await fetchCliptoMediaInfo(sourceUrl);
+        return wantExt === 'mp3' ? clipto?.audioUrl || clipto?.videoUrl || '' : clipto?.videoUrl || '';
+      }
+      if (platform === 'youtube') {
+        const det = detectPlatform(sourceUrl);
+        if (det?.videoId) {
+          const cnv = await fetchCnvYouTubeMp4Url(det.videoId, `VDOWN_YT_${det.videoId}`, true);
+          if (cnv) return cnv;
+          const wb = await resolveYouTubeStreamUrl(det.videoId);
+          if (wb?.streamUrl) return wb.streamUrl;
+        }
+      }
+    } catch {}
+    return '';
+  };
+
   // --- LIVE VIDEO PREVIEW STREAM ENDPOINTS (/api/media/stream/:jobId/:filename & /api/stream) ---
   const handleStreamRequest = async (req: express.Request, res: express.Response) => {
     const jobId = String(req.params.jobId || req.query.jobId || '');
@@ -4003,11 +4499,15 @@ async function startServer() {
     const audioUrlParam = String(req.query.audioUrl || '');
     const videoFmt = cached?.formats.find((f) => f.type === 'video');
 
-    // 1. Instant disk check (<1ms): if the verified file is already on disk, stream immediately with HTTP 206 Range support
+    // 1. Instant disk check (<1ms): validate MP4 header before streaming to prevent corrupt playback!
     const existingFile = findCachedMediaFile(platformParam, videoId, jobId, 'mp4');
-    if (existingFile && fs.existsSync(existingFile) && fs.statSync(existingFile).size > 15000) {
+    if (existingFile && hasValidMp4Header(existingFile, 15000)) {
       streamLocalFileWithRange(req, res, existingFile, 'video/mp4');
       return;
+    } else if (existingFile && fs.existsSync(existingFile)) {
+      try {
+        fs.unlinkSync(existingFile);
+      } catch {}
     }
 
     // 2. If cached format exists, prepare verified media file (or proxy remote stream if local write skipped)
@@ -4021,7 +4521,7 @@ async function startServer() {
         videoUrl: videoFmt.directUrl || directUrlParam,
         audioUrl: videoFmt.audioUrl || audioUrlParam,
       });
-      if (fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000) {
+      if (verifiedFilePath && !verifiedFilePath.startsWith('http') && hasValidMp4Header(verifiedFilePath, 10000)) {
         streamLocalFileWithRange(req, res, verifiedFilePath, 'video/mp4');
         return;
       }
@@ -4050,7 +4550,7 @@ async function startServer() {
         videoUrl: directUrlParam,
         audioUrl: audioUrlParam || directUrlParam,
       });
-      if (fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000) {
+      if (verifiedFilePath && !verifiedFilePath.startsWith('http') && hasValidMp4Header(verifiedFilePath, 10000)) {
         streamLocalFileWithRange(req, res, verifiedFilePath, 'video/mp4');
         return;
       }
@@ -4058,6 +4558,14 @@ async function startServer() {
       if (remoteUrl && remoteUrl.startsWith('http')) {
         const streamed = await proxyRemoteMediaStream(req, res, remoteUrl, 'video/mp4');
         if (streamed) return;
+      }
+      // Final fresh URL proxy fallback before returning 404
+      if (sourceUrlParam) {
+        const freshUrl = await fetchFreshFallbackMediaUrl(platformParam, sourceUrlParam, 'mp4', false);
+        if (freshUrl) {
+          const streamed = await proxyRemoteMediaStream(req, res, freshUrl, 'video/mp4');
+          if (streamed) return;
+        }
       }
     }
 
@@ -4192,7 +4700,14 @@ async function startServer() {
       audioUrl,
     });
 
-    const isLocalReady = fs.existsSync(verifiedFilePath) && fs.statSync(verifiedFilePath).size > 1000;
+    const isLocalReady = Boolean(
+      verifiedFilePath &&
+      !verifiedFilePath.startsWith('http') &&
+      fs.existsSync(verifiedFilePath) &&
+      (ext === 'mp3'
+        ? fs.statSync(verifiedFilePath).size > 4000
+        : hasValidMp4Header(verifiedFilePath, 10000))
+    );
     const localSizeBytes = isLocalReady ? fs.statSync(verifiedFilePath).size : 0;
 
     if (String(req.query.prepareOnly || '') === '1') {
@@ -4221,7 +4736,6 @@ async function startServer() {
             ? videoUrl
             : '';
     if (fallbackTargetUrl) {
-      recordCompletedDownload(0);
       const streamed = await proxyRemoteMediaStream(
         req,
         res,
@@ -4229,10 +4743,39 @@ async function startServer() {
         'application/octet-stream',
         filename
       );
-      if (streamed) return;
+      if (streamed) {
+        recordCompletedDownload(0);
+        return;
+      }
     }
 
-    res.status(404).send('Download file could not be generated. Please try again.');
+    // Fresh URL re-resolution fallback (handles expired Facebook oe=, Worker restarts, cleared caches)
+    if (sourceUrl) {
+      const preferNormal = isNormalQualityFormat(effectiveFormatId, quality);
+      const freshTargetUrl = await fetchFreshFallbackMediaUrl(platform, sourceUrl, ext, preferNormal);
+      if (freshTargetUrl) {
+        const streamed = await proxyRemoteMediaStream(
+          req,
+          res,
+          freshTargetUrl,
+          'application/octet-stream',
+          filename
+        );
+        if (streamed) {
+          recordCompletedDownload(0);
+          return;
+        }
+      }
+    }
+
+    // Last resort for YouTube when direct video streams are bot-blocked on this server IP:
+    // if user clicked Video MP4 and still no file exists, check if real Clipto audio is available
+    // so we return a clear actionable error rather than a silent broken 404.
+    res.status(404).send(
+      platform === 'youtube'
+        ? 'YouTube video stream could not be fetched from this server right now. You can still preview it above or try Audio MP3.'
+        : 'Download file could not be generated. Please try resolving the link again.'
+    );
   };
 
   app.get('/api/media/file/:jobId/:filename', handleDownloadRequest);
