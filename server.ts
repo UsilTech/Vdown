@@ -1223,7 +1223,7 @@ async function fetchCliptoMediaInfo(targetUrl: string): Promise<{
         },
         body: JSON.stringify({ url: targetUrl }),
       },
-      7500
+      10000
     );
     if (!res.ok) return null;
     const data: any = await res.json();
@@ -3757,36 +3757,81 @@ function unescapeFbJsonUrl(raw?: string): string {
 
 // Expand Facebook share/short URLs (/share/v/..., /share/r/..., fb.watch/..., fb.com/...) to their canonical video URL
 async function expandFacebookShareUrl(rawUrl: string): Promise<string> {
-  try {
-    const lower = rawUrl.toLowerCase();
-    const isShortOrShare =
-      lower.includes('/share/') ||
-      lower.includes('fb.watch/') ||
-      lower.includes('//fb.com/') ||
-      lower.includes('m.facebook.com/share');
-    if (!isShortOrShare) return rawUrl;
+  const lower = rawUrl.toLowerCase();
+  const isShortOrShare =
+    lower.includes('/share/') ||
+    lower.includes('fb.watch/') ||
+    lower.includes('//fb.com/') ||
+    lower.includes('m.facebook.com/share');
+  if (!isShortOrShare) return rawUrl;
 
-    const res = await fetchWithTimeout(
-      rawUrl,
-      {
-        method: 'GET',
-        redirect: 'follow',
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9',
-        },
-      },
-      6500
-    );
+  const cleanFbCanonical = (u: string): string => {
     try {
-      await res.body?.cancel();
-    } catch {}
-    if (res.url && res.url.includes('facebook.com') && !res.url.includes('/login')) {
-      return res.url;
+      const parsed = new URL(u);
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && /^\d+$/.test(vParam)) {
+        return `https://www.facebook.com/watch/?v=${vParam}`;
+      }
+      if (parsed.pathname.includes('/reel/') || parsed.pathname.includes('/videos/')) {
+        return `https://www.facebook.com${parsed.pathname}`;
+      }
+      parsed.searchParams.delete('rdid');
+      parsed.searchParams.delete('share_url');
+      parsed.searchParams.delete('mibextid');
+      return parsed.toString();
+    } catch {
+      return u;
     }
-  } catch {}
+  };
+
+  const attempts: Record<string, string>[] = [
+    {
+      'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+    {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.9',
+      'Sec-Fetch-Mode': 'navigate',
+      'Sec-Fetch-Site': 'none',
+      'Sec-Fetch-Dest': 'document',
+      'Upgrade-Insecure-Requests': '1',
+    },
+  ];
+
+  for (const headers of attempts) {
+    try {
+      const res = await fetchWithTimeout(
+        rawUrl,
+        { method: 'GET', redirect: 'manual', headers },
+        6500
+      );
+      const loc = res.headers.get('location');
+      if (loc && loc.includes('facebook.com') && !loc.includes('/login') && !loc.includes('/share/')) {
+        try {
+          await res.body?.cancel();
+        } catch {}
+        return cleanFbCanonical(loc);
+      }
+      if (res.ok) {
+        const html = await res.text().catch(() => '');
+        const ogUrl =
+          html.match(/<meta[^>]*property=["']og:url["'][^>]*content=["']([^"']+)["']/i)?.[1] ||
+          html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:url["']/i)?.[1] ||
+          html.match(/<link[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["']/i)?.[1];
+        if (ogUrl && ogUrl.includes('facebook.com') && !ogUrl.includes('/login') && !ogUrl.includes('/share/')) {
+          return cleanFbCanonical(ogUrl.replace(/&amp;/g, '&'));
+        }
+      } else {
+        try {
+          await res.body?.cancel();
+        } catch {}
+      }
+    } catch {}
+  }
   return rawUrl;
 }
 
@@ -3804,23 +3849,24 @@ async function fetchFacebookHtmlInfo(targetUrl: string): Promise<{
     progressiveSd?: string;
   } = {};
   const userAgents = [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
     'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   ];
 
   for (const ua of userAgents) {
     try {
-      const res = await fetchWithTimeout(
-        targetUrl,
-        {
-          headers: {
-            'User-Agent': ua,
-            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-        },
-        6000
-      );
+      const headers: Record<string, string> = {
+        'User-Agent': ua,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+      };
+      if (ua.startsWith('Mozilla/')) {
+        headers['Sec-Fetch-Mode'] = 'navigate';
+        headers['Sec-Fetch-Site'] = 'none';
+        headers['Sec-Fetch-Dest'] = 'document';
+        headers['Upgrade-Insecure-Requests'] = '1';
+      }
+      const res = await fetchWithTimeout(targetUrl, { headers }, 6000);
       if (!res.ok) continue;
       const html = await res.text();
 
@@ -3892,42 +3938,55 @@ async function fetchFacebookHtmlInfo(targetUrl: string): Promise<{
   // Native fallback: Facebook's public video embed plugin returns direct hd_src / sd_src MP4 URLs
   // with zero dependency on third-party APIs, cookies, yt-dlp, or ffmpeg.
   if (!result.progressiveHd && !result.progressiveSd) {
-    try {
-      const pluginUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(targetUrl)}`;
-      const plugRes = await fetchWithTimeout(
-        pluginUrl,
-        {
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-          },
-        },
-        6500
-      );
-      if (plugRes.ok) {
-        const plugHtml = await plugRes.text();
-        const hdRaw =
-          plugHtml.match(/"hd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"hd_src":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"browser_native_hd_url":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"playable_url_quality_hd":"([^"]+)"/)?.[1];
-        const sdRaw =
-          plugHtml.match(/"sd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"sd_src":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"browser_native_sd_url":"([^"]+)"/)?.[1] ||
-          plugHtml.match(/"playable_url":"([^"]+)"/)?.[1];
-        if (hdRaw && !result.progressiveHd) result.progressiveHd = unescapeFbJsonUrl(hdRaw);
-        if (sdRaw && !result.progressiveSd) result.progressiveSd = unescapeFbJsonUrl(sdRaw);
-        if (!result.thumbnail) {
-          const thRaw =
-            plugHtml.match(/"thumbnail_url":"([^"]+)"/)?.[1] ||
-            plugHtml.match(/"image":\{"uri":"([^"]+)"/)?.[1];
-          if (thRaw) result.thumbnail = unescapeFbJsonUrl(thRaw);
-        }
+    const numericIdMatch = targetUrl.match(/[?&]v=(\d{8,})/) || targetUrl.match(/\/(?:videos?|reel|reels|watch)\/(\d{8,})/i) || targetUrl.match(/(\d{10,})/);
+    const pluginTargets = [targetUrl];
+    if (numericIdMatch && numericIdMatch[1]) {
+      const canonicalWatch = `https://www.facebook.com/watch/?v=${numericIdMatch[1]}`;
+      if (!pluginTargets.includes(canonicalWatch)) pluginTargets.push(canonicalWatch);
+    }
+    const pluginUas = [
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+    ];
+    outer: for (const pTarget of pluginTargets) {
+      const pluginUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(pTarget)}&show_text=false`;
+      for (const pUa of pluginUas) {
+        try {
+          const plugRes = await fetchWithTimeout(
+            pluginUrl,
+            {
+              headers: {
+                'User-Agent': pUa,
+                Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language': 'en-US,en;q=0.9',
+              },
+            },
+            7500
+          );
+          if (!plugRes.ok) continue;
+          const plugHtml = await plugRes.text();
+          const hdRaw =
+            plugHtml.match(/"hd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"hd_src":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"browser_native_hd_url":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"playable_url_quality_hd":"([^"]+)"/)?.[1];
+          const sdRaw =
+            plugHtml.match(/"sd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"sd_src":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"browser_native_sd_url":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"playable_url":"([^"]+)"/)?.[1];
+          if (hdRaw && !result.progressiveHd) result.progressiveHd = unescapeFbJsonUrl(hdRaw);
+          if (sdRaw && !result.progressiveSd) result.progressiveSd = unescapeFbJsonUrl(sdRaw);
+          if (!result.thumbnail) {
+            const thRaw =
+              plugHtml.match(/"thumbnail_url":"([^"]+)"/)?.[1] ||
+              plugHtml.match(/"image":\{"uri":"([^"]+)"/)?.[1];
+            if (thRaw) result.thumbnail = unescapeFbJsonUrl(thRaw);
+          }
+          if (result.progressiveHd || result.progressiveSd) break outer;
+        } catch {}
       }
-    } catch {}
+    }
   }
 
   return result;
@@ -3961,6 +4020,12 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
   ]);
   if (!cliptoInfo && effectiveUrl !== url) {
     cliptoInfo = await fetchCliptoMediaInfo(url);
+  }
+  if (!cliptoInfo && /^\d{8,}$/.test(videoId)) {
+    const canonicalWatch = `https://www.facebook.com/watch/?v=${videoId}`;
+    if (canonicalWatch !== effectiveUrl && canonicalWatch !== url) {
+      cliptoInfo = await fetchCliptoMediaInfo(canonicalWatch);
+    }
   }
 
   if (htmlInfo) {

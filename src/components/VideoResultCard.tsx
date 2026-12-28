@@ -10,9 +10,7 @@ import {
 } from 'lucide-react';
 import type { ResolvedVideo, VideoFormat } from '../types';
 import {
-  buildCleanDownloadUrl,
   buildCleanStreamUrl,
-  buildSafeDownloadFilename,
 } from '../utils/mediaClient';
 
 interface VideoResultCardProps {
@@ -381,8 +379,6 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
           const isDownloading = downloadingFormatId === fmt.id;
           const isCompleted = completedFormatId === fmt.id;
           const rowError = downloadError && downloadError.formatId === fmt.id ? downloadError.message : null;
-          const safeFilename = buildSafeDownloadFilename(video, fmt);
-          const directSaveUrl = buildCleanDownloadUrl(video, fmt, safeFilename);
 
           return (
             <div
@@ -403,11 +399,13 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 </div>
 
                 <div className="shrink-0">
-                  <a
-                    href={directSaveUrl}
-                    download={safeFilename}
-                    onClick={() => onTriggerDownload(video, fmt, true)}
-                    className={`w-full sm:w-auto px-6 py-2.5 rounded text-sm font-bold text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs no-underline ${
+                  <button
+                    type="button"
+                    disabled={isDownloading}
+                    onClick={() => onTriggerDownload(video, fmt, false)}
+                    className={`w-full sm:w-auto px-6 py-2.5 rounded text-sm font-bold text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs ${
+                      isDownloading ? 'pointer-events-none ' : ''
+                    }${
                       isCompleted
                         ? 'bg-[#008f43]'
                         : 'bg-[#00a950] hover:bg-[#008f43]'
@@ -417,7 +415,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                       <>
                         <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                         <span className="tabular-nums">
-                          Preparing {Math.max(1, Math.min(100, Math.round(downloadProgress)))}%
+                          Downloading {Math.max(1, Math.min(100, Math.round(downloadProgress)))}%
                         </span>
                       </>
                     ) : isCompleted ? (
@@ -431,7 +429,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                         <span>Download</span>
                       </>
                     )}
-                  </a>
+                  </button>
                 </div>
               </div>
 
