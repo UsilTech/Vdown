@@ -3007,8 +3007,78 @@ async function prepareVerifiedMediaFile(opts: {
   return taskPromise;
 }
 
-// 1. Live TikTok Extractor via TikWM API + Clipto Fallback + Pre-Verified H.264/AAC Stream
-async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVideo> {
+async function expandTikTokUrl(rawUrl: string): Promise<string> {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    const isShort =
+      host === 'vm.tiktok.com' ||
+      host === 'vt.tiktok.com' ||
+      parsed.pathname.startsWith('/t/');
+    if (!isShort) return rawUrl;
+    const res = await fetchWithTimeout(
+      rawUrl,
+      {
+        method: 'GET',
+        redirect: 'follow',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      },
+      6000
+    );
+    const finalUrl = res.url || rawUrl;
+    if (finalUrl && finalUrl.includes('tiktok.com')) {
+      return finalUrl;
+    }
+  } catch {}
+  return rawUrl;
+}
+
+async function fetchTikTokOembed(targetUrl: string): Promise<{
+  title?: string;
+  author?: string;
+  authorHandle?: string;
+  thumbnail?: string;
+} | null> {
+  try {
+    const res = await fetchWithTimeout(
+      `https://www.tiktok.com/oembed?url=${encodeURIComponent(targetUrl)}`,
+      {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        },
+      },
+      5000
+    );
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    if (!json || typeof json !== 'object') return null;
+    return {
+      title: json.title ? cleanMediaTitle(String(json.title)) : undefined,
+      author: json.author_name ? String(json.author_name) : undefined,
+      authorHandle: json.author_unique_id ? `@${String(json.author_unique_id)}` : undefined,
+      thumbnail:
+        json.thumbnail_url && String(json.thumbnail_url).startsWith('http')
+          ? String(json.thumbnail_url)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// 1. Live TikTok Extractor via Short-URL Expansion + TikWM API + Clipto + yt-dlp + oEmbed Fallback
+async function resolveTikTok(url: string, initialVideoId: string): Promise<ResolvedVideo> {
+  const expandedUrl = await expandTikTokUrl(url);
+  const expandedDetected = detectPlatform(expandedUrl);
+  const effectiveUrl = expandedDetected?.platform === 'tiktok' ? expandedUrl : url;
+  let videoId = expandedDetected?.platform === 'tiktok' ? expandedDetected.videoId : initialVideoId;
+
   const jobId = `job-${Date.now()}`;
   let title = `TikTok Creator Video (${videoId})`;
   let author = 'TikTok Creator';
@@ -3023,21 +3093,21 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
   let hdSize = '14.8 MB';
   let sdSize = '7.9 MB';
   let wmSize = '8.4 MB';
-  let isLiveExtracted = false;
 
-  try {
-    const apiRes = await fetchWithTimeout(
-      `https://www.tikwm.com/api/?url=${encodeURIComponent(url)}&hd=1`,
-      {
-        headers: {
-          Accept: 'application/json',
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  const tryTikWm = async (target: string) => {
+    try {
+      const apiRes = await fetchWithTimeout(
+        `https://www.tikwm.com/api/?url=${encodeURIComponent(target)}&hd=1`,
+        {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          },
         },
-      },
-      6500
-    );
-    if (apiRes.ok) {
+        7500
+      );
+      if (!apiRes.ok) return false;
       const json: any = await apiRes.json();
       if (json && json.code === 0 && json.data) {
         const d = json.data;
@@ -3065,41 +3135,82 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
         hdSize = formatBytesToMb(d.hd_size || d.size, '15.2 MB');
         sdSize = formatBytesToMb(d.size, '8.1 MB');
         wmSize = formatBytesToMb(d.wm_size, '8.6 MB');
-        isLiveExtracted = true;
+        return Boolean(h264NoWmUrl || hdNoWmUrl);
       }
-    }
-  } catch {}
+    } catch {}
+    return false;
+  };
 
-  if (!h264NoWmUrl && !hdNoWmUrl) {
-    const cliptoInfo = await fetchCliptoMediaInfo(url);
+  let gotStream = await tryTikWm(effectiveUrl);
+  if (!gotStream && effectiveUrl !== url) {
+    gotStream = await tryTikWm(url);
+  }
+
+  if (!gotStream) {
+    const [cliptoInfo, ytdlpInfo, oembedInfo] = await Promise.all([
+      fetchCliptoMediaInfo(effectiveUrl),
+      tryYtDlpExtract(effectiveUrl),
+      fetchTikTokOembed(effectiveUrl),
+    ]);
+    if (oembedInfo) {
+      if (oembedInfo.title) title = oembedInfo.title;
+      if (oembedInfo.author) author = oembedInfo.author;
+      if (oembedInfo.authorHandle) authorHandle = oembedInfo.authorHandle;
+      if (oembedInfo.thumbnail && !thumbnail) thumbnail = oembedInfo.thumbnail;
+    }
+    if (ytdlpInfo) {
+      if (ytdlpInfo.title && title.startsWith('TikTok Creator Video')) title = cleanMediaTitle(ytdlpInfo.title);
+      if (ytdlpInfo.uploader && author === 'TikTok Creator') author = ytdlpInfo.uploader;
+      if (ytdlpInfo.thumbnail && !thumbnail) thumbnail = ytdlpInfo.thumbnail;
+      if (ytdlpInfo.duration) durationSec = ytdlpInfo.duration;
+      if (ytdlpInfo.muxedHdUrl) {
+        hdNoWmUrl = ytdlpInfo.muxedHdUrl;
+        h264NoWmUrl = ytdlpInfo.muxedSdUrl || ytdlpInfo.muxedHdUrl;
+      }
+      if (ytdlpInfo.bestAudioOnlyUrl && !mp3Url) mp3Url = ytdlpInfo.bestAudioOnlyUrl;
+    }
     if (cliptoInfo) {
-      if (cliptoInfo.title) title = cliptoInfo.title;
-      if (cliptoInfo.author) author = cliptoInfo.author;
-      if (cliptoInfo.thumbnail) thumbnail = cliptoInfo.thumbnail;
+      if (cliptoInfo.title && title.startsWith('TikTok Creator Video')) title = cliptoInfo.title;
+      if (cliptoInfo.author && author === 'TikTok Creator') author = cliptoInfo.author;
+      if (cliptoInfo.thumbnail && !thumbnail) thumbnail = cliptoInfo.thumbnail;
       if (cliptoInfo.durationSec) durationSec = cliptoInfo.durationSec;
-      if (cliptoInfo.videoUrl) {
+      if (cliptoInfo.videoUrl && !h264NoWmUrl && !hdNoWmUrl) {
         h264NoWmUrl = cliptoInfo.videoUrl;
         hdNoWmUrl = cliptoInfo.videoUrl;
-        isLiveExtracted = true;
       }
-      if (cliptoInfo.audioUrl) {
+      if (cliptoInfo.audioUrl && !mp3Url) {
         mp3Url = cliptoInfo.audioUrl;
       }
+    }
+  } else if (!thumbnail || title.startsWith('TikTok Creator Video')) {
+    const oembedInfo = await fetchTikTokOembed(effectiveUrl);
+    if (oembedInfo) {
+      if (oembedInfo.title && title.startsWith('TikTok Creator Video')) title = oembedInfo.title;
+      if (oembedInfo.author && author === 'TikTok Creator') author = oembedInfo.author;
+      if (oembedInfo.authorHandle && authorHandle === '@tiktok') authorHandle = oembedInfo.authorHandle;
+      if (oembedInfo.thumbnail && !thumbnail) thumbnail = oembedInfo.thumbnail;
     }
   }
 
   const primaryStreamUrl = h264NoWmUrl || hdNoWmUrl || '';
   const primaryAudioUrl = mp3Url || h264NoWmUrl || '';
 
+  if (!primaryStreamUrl && !primaryAudioUrl && !thumbnail) {
+    throw new Error(
+      'This TikTok video could not be loaded. Please check that the link is public and try again.'
+    );
+  }
+
   const verifiedPath = await prepareVerifiedMediaFile({
     jobId,
     formatId: 'tt-hd-nowm',
     platform: 'tiktok',
     ext: 'mp4',
-    sourceUrl: url,
+    sourceUrl: effectiveUrl,
     videoUrl: primaryStreamUrl,
     audioUrl: primaryAudioUrl,
     thumbnailUrl: thumbnail,
+    skipInitialReResolve: !primaryStreamUrl,
   });
 
   let videoWidth = 0;
@@ -3107,7 +3218,8 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
   let videoAspectRatio: string | undefined = undefined;
 
   let hdStatBytes = 0;
-  if (fs.existsSync(verifiedPath)) {
+  const hasVerifiedLocal = Boolean(verifiedPath && !verifiedPath.startsWith('http') && fs.existsSync(verifiedPath));
+  if (hasVerifiedLocal) {
     hdStatBytes = fs.statSync(verifiedPath).size;
     hdSize = formatBytesToMb(hdStatBytes, hdSize);
     sdSize = formatDistinctNormalSize(hdStatBytes, undefined, sdSize);
@@ -3126,10 +3238,13 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
     videoAspectRatio = '9/16';
   }
 
-  const extractedThumb = await extractThumbnailFrame(verifiedPath, jobId);
-  const finalThumbnail = extractedThumb
-    ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}`
-    : thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(jobId)}`;
+  const mediaTokenForThumb = encodeMediaToken({ u: effectiveUrl, p: 'tiktok', v: videoId });
+  const extractedThumb = hasVerifiedLocal
+    ? await extractThumbnailFrame(verifiedPath, jobId, `tiktok_${videoId}`)
+    : null;
+  const finalThumbnail = extractedThumb || thumbnail
+    ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaTokenForThumb)}`
+    : '';
 
   // Immediately prepare Normal Quality MP4 and MP3 audio file from the verified HD MP4 so all formats have real distinct sizes on disk
   let mp3SizeLabel = '3.2 MB';
@@ -3228,7 +3343,7 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
     durationSeconds: durationSec,
     views,
     publishedAt: 'Recent',
-    isLiveExtracted,
+    isLiveExtracted: Boolean(primaryStreamUrl || primaryAudioUrl || hasVerifiedLocal),
     formats,
     createdAt: new Date().toISOString(),
   };
@@ -3609,12 +3724,22 @@ async function fetchFacebookHtmlInfo(targetUrl: string): Promise<{
           html.match(/<meta[^>]*property=["']og:title["'][^>]*content=["']([^"']+)["']/i)?.[1] ||
           html.match(/<meta[^>]*content=["']([^"']+)["'][^>]*property=["']og:title["']/i)?.[1] ||
           html.match(/<title>([^<]+)<\/title>/i)?.[1];
-        if (
-          ogTitle &&
-          !ogTitle.toLowerCase().includes('log in') &&
-          !ogTitle.toLowerCase().includes('facebook - log in')
-        ) {
-          result.title = cleanMediaTitle(ogTitle);
+        const cleanedOg = ogTitle ? cleanMediaTitle(ogTitle) : '';
+        const lowerOg = cleanedOg.toLowerCase();
+        const isGenericFbTitle =
+          !cleanedOg ||
+          lowerOg === 'facebook' ||
+          lowerOg === 'facebook watch' ||
+          lowerOg === 'watch' ||
+          lowerOg === 'video' ||
+          lowerOg === 'error' ||
+          lowerOg === 'meta' ||
+          lowerOg.includes('log in') ||
+          lowerOg.includes('sign up') ||
+          lowerOg.includes('content not found') ||
+          lowerOg.includes('page not found');
+        if (!isGenericFbTitle) {
+          result.title = cleanedOg;
         }
       }
 
@@ -3692,7 +3817,6 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
   if (htmlInfo) {
     if (htmlInfo.title) {
       title = htmlInfo.title;
-      isLiveExtracted = true;
     }
     if (htmlInfo.thumbnail) thumbnail = htmlInfo.thumbnail;
     if (htmlInfo.progressiveHd) {
@@ -3755,7 +3879,7 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
     cliptoInfo?.audioUrl ||
     '';
 
-  if (!resolvedHd && !resolvedSd && !resolvedAudio && !isLiveExtracted) {
+  if (!resolvedHd && !resolvedSd && !resolvedAudio) {
     throw new Error(
       'This Facebook video could not be extracted. Please confirm the link is a public video or Reel and try again.'
     );
@@ -3816,9 +3940,9 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
   const extractedThumb = hasVerifiedLocal
     ? await extractThumbnailFrame(verifiedPath, jobId, `facebook_${videoId}`)
     : null;
-  const finalThumbnail = extractedThumb
+  const finalThumbnail = extractedThumb || thumbnail
     ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`
-    : thumbnail || `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`;
+    : '';
 
   // Immediately prepare Normal Quality MP4 (preferring real distinct SD stream) and MP3 audio file
   let fbMp3SizeLabel = '2.8 MB';
@@ -4435,19 +4559,80 @@ async function startServer() {
       }
     }
 
-    // 4. Redirect to known HTTP thumbnail URL
+    const isSafeRemoteImageUrl = (rawUrl: string): boolean => {
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+        const h = parsed.hostname.toLowerCase();
+        if (
+          h === 'localhost' ||
+          h === '127.0.0.1' ||
+          h === '::1' ||
+          h.endsWith('.local') ||
+          h.endsWith('.internal') ||
+          /^10\./.test(h) ||
+          /^192\.168\./.test(h) ||
+          /^169\.254\./.test(h) ||
+          /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+        ) {
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const proxyThumbnailImage = async (targetUrl: string): Promise<boolean> => {
+      if (!isSafeRemoteImageUrl(targetUrl)) return false;
+      try {
+        const headers: Record<string, string> = {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+        };
+        if (targetUrl.includes('tiktok')) {
+          headers['Referer'] = 'https://www.tiktok.com/';
+        } else if (targetUrl.includes('fbcdn') || targetUrl.includes('facebook')) {
+          headers['Referer'] = 'https://www.facebook.com/';
+        } else if (targetUrl.includes('ytimg') || targetUrl.includes('youtube')) {
+          headers['Referer'] = 'https://www.youtube.com/';
+        }
+        const imgRes = await fetchWithTimeout(targetUrl, { headers, redirect: 'follow' }, 6000);
+        if (!imgRes.ok) return false;
+        const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
+        if (!ct.startsWith('image/')) return false;
+        const buf = Buffer.from(await imgRes.arrayBuffer());
+        if (buf.length < 500 || buf.length > 5 * 1024 * 1024) return false;
+        res.setHeader('Content-Type', ct.split(';')[0]);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.setHeader('Content-Length', String(buf.length));
+        res.end(buf);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    // 4. Proxy remote HTTP thumbnail URL (avoids mobile/Opera Mini CDN hotlink blocks!)
     if (cached?.thumbnail && cached.thumbnail.startsWith('http')) {
-      res.redirect(cached.thumbnail);
-      return;
+      if (await proxyThumbnailImage(cached.thumbnail)) return;
     }
     if (platform === 'youtube' && videoId) {
-      res.redirect(`https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`);
+      const ytUrl = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;
+      if (await proxyThumbnailImage(ytUrl)) return;
+      res.redirect(ytUrl);
       return;
+    }
+    if (platform === 'tiktok' && sourceUrl && sourceUrl.startsWith('http')) {
+      const oembed = await fetchTikTokOembed(sourceUrl);
+      if (oembed?.thumbnail && (await proxyThumbnailImage(oembed.thumbnail))) return;
     }
     if (platform === 'facebook' && sourceUrl && sourceUrl.startsWith('http')) {
       try {
         const fbInfo = await fetchFacebookHtmlInfo(sourceUrl);
         if (fbInfo.thumbnail && fbInfo.thumbnail.startsWith('http')) {
+          if (await proxyThumbnailImage(fbInfo.thumbnail)) return;
           res.redirect(fbInfo.thumbnail);
           return;
         }

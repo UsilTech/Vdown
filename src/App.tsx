@@ -1330,84 +1330,26 @@ export default function App() {
     }, 3000);
   };
 
-  const handleTriggerDownload = async (
+  const handleTriggerDownload = (
     video: ResolvedVideo,
-    format: VideoFormat
+    format: VideoFormat,
+    viaNativeAnchor = false
   ) => {
     setResolveError(null);
     setDownloadError(null);
-    setDownloadingFormatId(format.id);
-    setCompletedFormatId(null);
-    setDownloadProgress(5);
+    setDownloadingFormatId(null);
+    setDownloadProgress(100);
+    setCompletedFormatId(format.id);
 
-    const fallbackFilename = buildSafeDownloadFilename(video, format);
-    const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
-    const prepareUrl = `${downloadUrl}${downloadUrl.includes('?') ? '&' : '?'}prepareOnly=1`;
-
-    let waitTimer: number | null = null;
-    let currentPct = 5;
-    const controller = new AbortController();
-    const requestTimeout = window.setTimeout(() => controller.abort(), 90000);
-
-    // Smooth wait indicator while server prepares the verified file
-    const waitStartedAt = Date.now();
-    waitTimer = window.setInterval(() => {
-      const elapsedSec = (Date.now() - waitStartedAt) / 1000;
-      const easedPct = Math.min(72, Math.max(5, Math.round(5 + 67 * (1 - Math.exp(-elapsedSec / 6)))));
-      if (easedPct > currentPct) {
-        currentPct = easedPct;
-        setDownloadProgress(currentPct);
-      }
-    }, 200);
-
-    try {
-      const res = await fetch(prepareUrl, { signal: controller.signal });
-      window.clearTimeout(requestTimeout);
-      if (waitTimer !== null) {
-        window.clearInterval(waitTimer);
-        waitTimer = null;
-      }
-
-      const rawText = await res.text();
-      let prepData: { ready?: boolean; error?: string; sizeBytes?: number } = {};
-      try {
-        prepData = JSON.parse(rawText);
-      } catch {}
-
-      if (!res.ok || !prepData?.ready) {
-        const serverMessage =
-          prepData?.error ||
-          (rawText && rawText.trim().length < 240 && !rawText.trim().startsWith('<')
-            ? rawText.trim()
-            : '');
-        throw new Error(serverMessage || `Server returned HTTP ${res.status}`);
-      }
-
-      setDownloadProgress(90);
-      // File is verified & cached on disk: trigger native browser HTTP download with Content-Disposition: attachment
+    if (!viaNativeAnchor) {
+      const fallbackFilename = buildSafeDownloadFilename(video, format);
+      const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
       triggerNativeFileDownload(downloadUrl, fallbackFilename);
-
-      setDownloadProgress(100);
-      setDownloadingFormatId(null);
-      setCompletedFormatId(format.id);
-      Promise.resolve(loadBootstrapData()).catch(() => {});
-      return;
-    } catch (err: any) {
-      window.clearTimeout(requestTimeout);
-      if (waitTimer !== null) {
-        window.clearInterval(waitTimer);
-      }
-      const message =
-        err?.name === 'AbortError'
-          ? 'Download timed out while preparing this video. Please try again.'
-          : err?.message
-            ? `Download failed: ${err.message}`
-            : 'Download failed. Please try resolving the link again.';
-      setResolveError(message);
-      setDownloadError({ formatId: format.id, message });
-      setDownloadingFormatId(null);
-      setDownloadProgress(0);
     }
+
+    window.setTimeout(() => {
+      Promise.resolve(loadBootstrapData()).catch(() => {});
+    }, 1500);
   };
 
   const toggleFaq = (id: string) => {

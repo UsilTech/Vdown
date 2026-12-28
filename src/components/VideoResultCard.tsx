@@ -45,6 +45,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const [streamError, setStreamError] = useState(false);
   const [thumbSrc, setThumbSrc] = useState<string>(video.thumbnail || '');
   const [imgError, setImgError] = useState(false);
+  const [hasVideoFrame, setHasVideoFrame] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wantAutoPlayRef = useRef<boolean>(false);
   const retryCountRef = useRef<number>(0);
@@ -62,6 +63,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   useEffect(() => {
     setThumbSrc(video.thumbnail || localThumbFallback);
     setImgError(false);
+    setHasVideoFrame(false);
     setIsPlayingStream(false);
     setIsVideoLoading(false);
     setIsEmbedLoading(isYouTubeEmbed);
@@ -219,6 +221,9 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 controls={isPlayingStream}
                 playsInline
                 preload="metadata"
+                onLoadedData={() => {
+                  setHasVideoFrame(true);
+                }}
                 onPlay={() => {
                   setIsPlayingStream(true);
                   setIsVideoLoading(false);
@@ -286,17 +291,19 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
               {!isPlayingStream && (
                 <div
                   onClick={handleStartPreviewPlay}
-                  className="absolute inset-0 z-10 bg-slate-900 flex flex-col items-center justify-center cursor-pointer group p-4"
+                  className={`absolute inset-0 z-10 flex flex-col items-center justify-center cursor-pointer group p-4 ${
+                    imgError && hasVideoFrame ? 'bg-transparent' : 'bg-slate-900'
+                  }`}
                 >
                   {!imgError && thumbSrc ? (
                     <img
                       src={thumbSrc}
                       alt={video.title}
-                      referrerPolicy="no-referrer"
+                      referrerPolicy={thumbSrc.startsWith('http') ? 'no-referrer' : undefined}
                       onError={handleThumbnailError}
                       className="absolute inset-0 z-0 w-full h-full object-cover bg-slate-900"
                     />
-                  ) : (
+                  ) : !hasVideoFrame ? (
                     <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex flex-col items-center justify-end p-5 text-center">
                       <span className="text-xs uppercase tracking-wider font-bold text-emerald-400 mb-1">
                         {video.platform}
@@ -305,7 +312,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                         {video.title}
                       </span>
                     </div>
-                  )}
+                  ) : null}
                   <div className="absolute inset-0 z-10 bg-black/25 pointer-events-none" />
                   <button
                     type="button"
@@ -397,13 +404,11 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 </div>
 
                 <div className="shrink-0">
-                  <button
-                    type="button"
-                    disabled={isDownloading}
-                    onClick={() => onTriggerDownload(video, fmt, false)}
-                    className={`w-full sm:w-auto px-6 py-2.5 rounded text-sm font-bold text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs ${
-                      isDownloading ? 'pointer-events-none ' : ''
-                    }${
+                  <a
+                    href={directSaveUrl}
+                    download={safeFilename}
+                    onClick={() => onTriggerDownload(video, fmt, true)}
+                    className={`w-full sm:w-auto px-6 py-2.5 rounded text-sm font-bold text-white flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs no-underline ${
                       isCompleted
                         ? 'bg-[#008f43]'
                         : 'bg-[#00a950] hover:bg-[#008f43]'
@@ -427,22 +432,9 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                         <span>Download</span>
                       </>
                     )}
-                  </button>
-                </div>
-              </div>
-
-              {isCompleted && (
-                <div className="text-xs text-slate-600 flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
-                  <span>Download didn&apos;t start?</span>
-                  <a
-                    href={directSaveUrl}
-                    download={safeFilename}
-                    className="font-bold text-[#008f43] hover:underline"
-                  >
-                    Tap here to save file
                   </a>
                 </div>
-              )}
+              </div>
 
               {rowError && (
                 <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2 flex items-start gap-2">
