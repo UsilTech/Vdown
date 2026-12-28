@@ -4,7 +4,6 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
-import ffmpegStatic from 'ffmpeg-static';
 import type {
   PlatformType,
   ResolvedVideo,
@@ -66,11 +65,13 @@ function findExecutableBinary(candidates: string[], commandName: string): string
 }
 
 function getFfmpegBin(): string {
-  const staticPath =
-    typeof ffmpegStatic === 'string' && ffmpegStatic.trim()
-      ? ffmpegStatic.trim()
-      : path.join(__dirname, 'node_modules', 'ffmpeg-static', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
-  if (staticPath && fs.existsSync(staticPath)) {
+  const staticPath = path.join(
+    __dirname,
+    'node_modules',
+    'ffmpeg-static',
+    process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  );
+  if (fs.existsSync(staticPath)) {
     try {
       fs.chmodSync(staticPath, 0o755);
     } catch {}
