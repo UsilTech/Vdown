@@ -178,6 +178,44 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleToggleService = async (platform: 'youtube' | 'tiktok' | 'facebook') => {
+    if (!settings || saving) return;
+    const keyMap = {
+      youtube: 'youtubeEnabled',
+      tiktok: 'tiktokEnabled',
+      facebook: 'facebookEnabled',
+    } as const;
+    const nameMap = {
+      youtube: 'YouTube',
+      tiktok: 'TikTok',
+      facebook: 'Facebook',
+    } as const;
+    const field = keyMap[platform];
+    const nextValue = !settings[field];
+    const updated: ExtractorSettings = { ...settings, [field]: nextValue };
+    setSettings(updated);
+    setSaving(true);
+    try {
+      const res = await fetch('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updated),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(data.settings);
+        onDataMutated();
+        showNotice(
+          nextValue
+            ? `${nameMap[platform]} enabled — now visible on the public site.`
+            : `${nameMap[platform]} disabled — hidden from the public site.`
+        );
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleAddSampleLink = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings || !newSampleLabel.trim() || !newSampleUrl.trim()) return;
@@ -2059,73 +2097,94 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="bg-white border border-slate-200 rounded-md p-6 space-y-5">
                 <div>
                   <h2 className="text-sm font-bold text-slate-900">
-                    Platform Extractor Modules
+                    Enable Services (Platform Extractor Modules)
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Enable or pause individual video resolution engines in real time.
+                    Toggle any service off to hide it immediately from the public site, and turn it back on anytime.
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {/* YouTube Toggle Card */}
-                  <label className="p-4 border border-slate-200 rounded flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        YouTube Extractor
+                  {(
+                    [
+                      {
+                        id: 'youtube' as const,
+                        title: 'YouTube Extractor',
+                        desc: 'Supports watch?v=, youtu.be, and YouTube Shorts (MP4 & MP3).',
+                        enabled: settings.youtubeEnabled !== false,
+                      },
+                      {
+                        id: 'tiktok' as const,
+                        title: 'TikTok No-Watermark Engine',
+                        desc: 'Strips TikTok watermark and extracts original MP3 audio.',
+                        enabled: settings.tiktokEnabled !== false,
+                      },
+                      {
+                        id: 'facebook' as const,
+                        title: 'Facebook Watch & Reels Engine',
+                        desc: 'Supports facebook.com/watch, fb.watch, and share/v/ links.',
+                        enabled: settings.facebookEnabled !== false,
+                      },
+                    ] as const
+                  ).map((svc) => (
+                    <div
+                      key={svc.id}
+                      className={`p-4 border rounded flex flex-col justify-between gap-3 transition-colors ${
+                        svc.enabled
+                          ? 'border-emerald-200 bg-emerald-50/30'
+                          : 'border-slate-200 bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            {svc.title}
+                          </div>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {svc.desc}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={svc.enabled}
+                          aria-label={`Toggle ${svc.title}`}
+                          disabled={saving}
+                          onClick={() => handleToggleService(svc.id)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-60 ${
+                            svc.enabled ? 'bg-[#00a950]' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                              svc.enabled ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Supports watch?v=, youtu.be, and YouTube Shorts (MP4 &amp; MP3).
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.youtubeEnabled}
-                      onChange={(e) =>
-                        setSettings({ ...settings, youtubeEnabled: e.target.checked })
-                      }
-                      className="mt-0.5 w-4 h-4 accent-[#00a950]"
-                    />
-                  </label>
-
-                  {/* TikTok Toggle Card */}
-                  <label className="p-4 border border-slate-200 rounded flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        TikTok No-Watermark Engine
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/70">
+                        <span
+                          className={`text-[11px] font-bold ${
+                            svc.enabled ? 'text-[#008f43]' : 'text-slate-500'
+                          }`}
+                        >
+                          {svc.enabled ? 'Enabled on public site' : 'Hidden from public site'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleToggleService(svc.id)}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded cursor-pointer disabled:opacity-60 ${
+                            svc.enabled
+                              ? 'text-slate-700 bg-white border border-slate-200 hover:bg-slate-100'
+                              : 'text-white bg-[#00a950] hover:bg-[#008f43]'
+                          }`}
+                        >
+                          {svc.enabled ? 'Turn Off' : 'Turn On'}
+                        </button>
                       </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Strips TikTok watermark and extracts original MP3 audio.
-                      </p>
                     </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.tiktokEnabled}
-                      onChange={(e) =>
-                        setSettings({ ...settings, tiktokEnabled: e.target.checked })
-                      }
-                      className="mt-0.5 w-4 h-4 accent-[#00a950]"
-                    />
-                  </label>
-
-                  {/* Facebook Toggle Card */}
-                  <label className="p-4 border border-slate-200 rounded flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50">
-                    <div>
-                      <div className="text-xs font-bold text-slate-900">
-                        Facebook Watch &amp; Reels Engine
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        Supports facebook.com/watch, fb.watch, and share/v/ links.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={settings.facebookEnabled}
-                      onChange={(e) =>
-                        setSettings({ ...settings, facebookEnabled: e.target.checked })
-                      }
-                      className="mt-0.5 w-4 h-4 accent-[#00a950]"
-                    />
-                  </label>
+                  ))}
                 </div>
 
                 {/* Quality & Rate Limit Parameters */}

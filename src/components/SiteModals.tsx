@@ -33,6 +33,7 @@ export type ActiveModalType =
 interface SiteModalsProps {
   activeModal: ActiveModalType;
   settings: ExtractorSettings;
+  enabledPlatforms?: ('facebook' | 'youtube' | 'tiktok')[];
   onClose: () => void;
   onSelectSampleUrl: (url: string) => void;
   onTriggerDownload: (video: ResolvedVideo, format: VideoFormat) => void;
@@ -42,12 +43,15 @@ interface SiteModalsProps {
 export const SiteModals: React.FC<SiteModalsProps> = ({
   activeModal,
   settings,
+  enabledPlatforms = ['facebook', 'youtube', 'tiktok'],
   onClose,
   onSelectSampleUrl,
   onTriggerDownload,
   onAdminAuthenticated,
 }) => {
-  const [howToPlatform, setHowToPlatform] = useState<'youtube' | 'tiktok' | 'facebook'>('facebook');
+  const [howToPlatform, setHowToPlatform] = useState<'youtube' | 'tiktok' | 'facebook'>(
+    enabledPlatforms[0] || 'facebook'
+  );
 
   // Admin Login state (with Remember me & password visibility support)
   const [showPassword, setShowPassword] = useState(false);
@@ -95,6 +99,10 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
   >([]);
 
   const [copiedBookmarklet, setCopiedBookmarklet] = useState(false);
+
+  const activeHowToPlatform = enabledPlatforms.includes(howToPlatform)
+    ? howToPlatform
+    : enabledPlatforms[0];
 
   if (!activeModal) return null;
 
@@ -364,22 +372,24 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                     { id: 'youtube', label: 'YouTube & Shorts' },
                     { id: 'tiktok', label: 'TikTok (No Watermark)' },
                   ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setHowToPlatform(t.id)}
-                    className={`px-4 py-2.5 rounded text-sm sm:text-base font-bold transition-colors cursor-pointer ${
-                      howToPlatform === t.id
-                        ? 'bg-[#00a950] text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                )
+                  .filter((t) => enabledPlatforms.includes(t.id))
+                  .map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setHowToPlatform(t.id)}
+                      className={`px-4 py-2.5 rounded text-sm sm:text-base font-bold transition-colors cursor-pointer ${
+                        activeHowToPlatform === t.id
+                          ? 'bg-[#00a950] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
               </div>
 
-              {howToPlatform === 'facebook' && (
+              {activeHowToPlatform === 'facebook' && (
                 <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
                     <div className="font-bold text-lg sm:text-[19px] text-slate-900">
@@ -424,7 +434,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 </div>
               )}
 
-              {howToPlatform === 'youtube' && (
+              {activeHowToPlatform === 'youtube' && (
                 <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
                     <div className="font-bold text-lg sm:text-[19px] text-slate-900">
@@ -467,7 +477,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
                 </div>
               )}
 
-              {howToPlatform === 'tiktok' && (
+              {activeHowToPlatform === 'tiktok' && (
                 <div className="space-y-4 text-base sm:text-[17px] text-slate-700">
                   <div className="p-5 bg-slate-50 border border-slate-200 rounded space-y-2">
                     <div className="font-bold text-lg sm:text-[19px] text-slate-900">

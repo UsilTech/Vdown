@@ -1195,15 +1195,29 @@ export default function App() {
       tiktok: 'TikTok',
       facebook: 'Facebook',
     };
+    const enabledList: PlatformType[] = [
+      ...(settings.facebookEnabled !== false ? (['facebook'] as PlatformType[]) : []),
+      ...(settings.youtubeEnabled !== false ? (['youtube'] as PlatformType[]) : []),
+      ...(settings.tiktokEnabled !== false ? (['tiktok'] as PlatformType[]) : []),
+    ];
+    const enabledLabel =
+      enabledList.length > 0
+        ? enabledList.map((p) => platformDisplayNames[p]).join(', ')
+        : 'none';
+
+    if (enabledList.length === 0) {
+      setResolveError('All download services are currently paused. Please check back later.');
+      return;
+    }
 
     if (!rawToResolve) {
-      if (activeMode !== 'all') {
+      if (activeMode !== 'all' && enabledList.includes(activeMode)) {
         setResolveError(
           `Please paste a valid ${platformDisplayNames[activeMode]} video link first.`
         );
       } else {
         setResolveError(
-          'Please paste a valid YouTube, TikTok, or Facebook video link first.'
+          `Please paste a valid ${enabledLabel} video link first.`
         );
       }
       return;
@@ -1213,7 +1227,13 @@ export default function App() {
     const detectedPlatform = detectPlatformFromUrl(urlToResolve);
     if (!detectedPlatform) {
       setResolveError(
-        'Unsupported URL. Only YouTube, TikTok, and Facebook video links are supported.'
+        `Unsupported URL. Supported links: ${enabledLabel}.`
+      );
+      return;
+    }
+    if (!enabledList.includes(detectedPlatform)) {
+      setResolveError(
+        `${platformDisplayNames[detectedPlatform]} downloads are currently disabled. Supported links: ${enabledLabel}.`
       );
       return;
     }
@@ -1276,18 +1296,22 @@ export default function App() {
     } catch {
       // Fallback if clipboard permission is blocked in iframe
     }
+    const fallbackPool = (
+      Array.isArray(settings.sampleLinks) && settings.sampleLinks.length > 0
+        ? settings.sampleLinks
+        : DEFAULT_SETTINGS.sampleLinks
+    ).filter((s) =>
+      s.platform === 'youtube'
+        ? settings.youtubeEnabled !== false
+        : s.platform === 'tiktok'
+          ? settings.tiktokEnabled !== false
+          : settings.facebookEnabled !== false
+    );
     const fallbackSample =
-      selectedPlatformMode === 'tiktok'
-        ? settings.sampleLinks.find((s) => s.platform === 'tiktok')?.url ||
-          'https://www.tiktok.com/@tiktok/video/7106594312292453675'
-        : selectedPlatformMode === 'youtube'
-          ? settings.sampleLinks.find((s) => s.platform === 'youtube')?.url ||
-            'https://www.youtube.com/watch?v=jNQXAC9IVRw'
-          : selectedPlatformMode === 'facebook'
-            ? settings.sampleLinks.find((s) => s.platform === 'facebook')?.url ||
-              'https://www.facebook.com/watch/?v=10153231379946729'
-            : settings.sampleLinks[0]?.url ||
-              'https://www.facebook.com/watch/?v=10153231379946729';
+      fallbackPool.find((s) => s.platform === selectedPlatformMode)?.url ||
+      fallbackPool[0]?.url ||
+      '';
+    if (!fallbackSample) return;
     setVideoUrl(fallbackSample);
     setResolveError(null);
   };
@@ -1390,6 +1414,30 @@ export default function App() {
     setOpenFaqIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  useEffect(() => {
+    const activePlatforms: PlatformType[] = [
+      ...(settings.facebookEnabled !== false ? (['facebook'] as PlatformType[]) : []),
+      ...(settings.youtubeEnabled !== false ? (['youtube'] as PlatformType[]) : []),
+      ...(settings.tiktokEnabled !== false ? (['tiktok'] as PlatformType[]) : []),
+    ];
+    if (
+      activePlatforms.length > 0 &&
+      selectedPlatformMode !== 'all' &&
+      !activePlatforms.includes(selectedPlatformMode)
+    ) {
+      setSelectedPlatformMode(activePlatforms[0]);
+    }
+    if (resolvedVideo && !activePlatforms.includes(resolvedVideo.platform)) {
+      setResolvedVideo(null);
+    }
+  }, [
+    settings.facebookEnabled,
+    settings.youtubeEnabled,
+    settings.tiktokEnabled,
+    selectedPlatformMode,
+    resolvedVideo,
+  ]);
+
   // Protected Admin Dashboard View
   if (viewMode === 'admin' && isAdminAuthenticated) {
     return (
@@ -1461,14 +1509,32 @@ export default function App() {
             ? t.placeholderFacebook
             : t.placeholderAll;
 
-  const filteredFaqs = faqs.filter(
-    (f) => faqCategoryFilter === 'all' || f.category === faqCategoryFilter
-  );
+  const enabledPlatforms: PlatformType[] = [
+    ...(settings.facebookEnabled !== false ? (['facebook'] as PlatformType[]) : []),
+    ...(settings.youtubeEnabled !== false ? (['youtube'] as PlatformType[]) : []),
+    ...(settings.tiktokEnabled !== false ? (['tiktok'] as PlatformType[]) : []),
+  ];
 
-  const sampleLinks =
+  const filteredFaqs = faqs.filter((f) => {
+    const categoryAllowed =
+      f.category !== 'youtube' && f.category !== 'tiktok' && f.category !== 'facebook'
+        ? true
+        : enabledPlatforms.includes(f.category);
+    return categoryAllowed && (faqCategoryFilter === 'all' || f.category === faqCategoryFilter);
+  });
+
+  const sampleLinks = (
     Array.isArray(settings.sampleLinks) && settings.sampleLinks.length > 0
       ? settings.sampleLinks
-      : DEFAULT_SETTINGS.sampleLinks;
+      : DEFAULT_SETTINGS.sampleLinks
+  ).filter((s) => enabledPlatforms.includes(s.platform));
+
+  const enabledEngineSummary =
+    enabledPlatforms.length > 0
+      ? `${enabledPlatforms
+          .map((p) => (p === 'youtube' ? 'YouTube' : p === 'tiktok' ? 'TikTok' : 'Facebook'))
+          .join(' · ')} Engine`
+      : 'Services Paused';
 
   const isFullPageActive = Boolean(activeModal);
 
@@ -1493,7 +1559,7 @@ export default function App() {
             onClick={(e) => {
               e.preventDefault();
               closeFullPage(true);
-              setSelectedPlatformMode('facebook');
+              setSelectedPlatformMode(enabledPlatforms[0] || 'all');
               setVideoUrl('');
               setResolvedVideo(null);
               setResolveError(null);
@@ -1571,34 +1637,40 @@ export default function App() {
 
                 {openDropdown === 'more' && (
                   <div className="absolute right-0 mt-2 w-64 max-w-[90vw] bg-white text-slate-800 rounded shadow-lg border border-slate-200 py-1.5 z-40">
-                    <button
-                      onClick={() => {
-                        handleSelectPlatformMode('youtube');
-                        setOpenDropdown(null);
-                      }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
-                    >
-                      YouTube Video &amp; MP3 Downloader
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleSelectPlatformMode('tiktok');
-                        setOpenDropdown(null);
-                      }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
-                    >
-                      TikDown — TikTok No-Watermark
-                    </button>
-                    <button
-                      onClick={() => {
-                        handleSelectPlatformMode('facebook');
-                        setOpenDropdown(null);
-                      }}
-                      className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
-                    >
-                      FDown — Facebook Reels &amp; Watch
-                    </button>
-                    <div className="my-1 border-t border-slate-100" />
+                    {enabledPlatforms.includes('youtube') && (
+                      <button
+                        onClick={() => {
+                          handleSelectPlatformMode('youtube');
+                          setOpenDropdown(null);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
+                      >
+                        YouTube Video &amp; MP3 Downloader
+                      </button>
+                    )}
+                    {enabledPlatforms.includes('tiktok') && (
+                      <button
+                        onClick={() => {
+                          handleSelectPlatformMode('tiktok');
+                          setOpenDropdown(null);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
+                      >
+                        TikDown — TikTok No-Watermark
+                      </button>
+                    )}
+                    {enabledPlatforms.includes('facebook') && (
+                      <button
+                        onClick={() => {
+                          handleSelectPlatformMode('facebook');
+                          setOpenDropdown(null);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-xs sm:text-sm hover:bg-slate-100 font-medium cursor-pointer"
+                      >
+                        FDown — Facebook Reels &amp; Watch
+                      </button>
+                    )}
+                    {enabledPlatforms.length > 0 && <div className="my-1 border-t border-slate-100" />}
                     <a
                       href="https://vdown.one/batch-downloader"
                       onClick={(e) => {
@@ -1723,6 +1795,7 @@ export default function App() {
           <SiteModals
             activeModal={activeModal}
             settings={settings}
+            enabledPlatforms={enabledPlatforms}
             onClose={() => {
               closeFullPage(true);
             }}
@@ -1771,8 +1844,8 @@ export default function App() {
                 {lang === 'EN' ? settings.siteTagline || t.subtitle : t.subtitle}
               </p>
 
-              {/* Interactive Platform Switcher Tabs (Facebook / YouTube / TikTok) */}
-              {settings.showPlatformTabs && (
+              {/* Interactive Platform Switcher Tabs (only shows enabled services) */}
+              {settings.showPlatformTabs && enabledPlatforms.length > 0 && (
                 <div className="mt-5 w-full max-w-2xl mx-auto flex flex-nowrap items-center gap-1 sm:gap-2 p-1 sm:p-1.5 bg-[#e6ecf1] rounded-md">
                   {(
                     [
@@ -1780,25 +1853,32 @@ export default function App() {
                       { id: 'youtube', name: 'YouTube', note: '' },
                       { id: 'tiktok', name: 'TikTok', note: ' (no watermark)' },
                     ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => handleSelectPlatformMode(tab.id)}
-                      className={`flex-auto text-center px-1.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[18px] md:text-[20px] transition-colors cursor-pointer whitespace-nowrap ${
-                        selectedPlatformMode === tab.id
-                          ? 'bg-[#00a950] text-white shadow-xs'
-                          : 'text-[#1a252f] hover:bg-white/60'
-                      }`}
-                    >
-                      <span className="font-black tracking-tight">{tab.name}</span>
-                      {tab.note && (
-                        <span className="font-semibold text-[11.5px] sm:text-[15px] md:text-[17px] opacity-90">
-                          {tab.note}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+                  )
+                    .filter((tab) => enabledPlatforms.includes(tab.id))
+                    .map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => handleSelectPlatformMode(tab.id)}
+                        className={`flex-auto text-center px-1.5 sm:px-5 py-2 sm:py-2.5 rounded text-[15px] sm:text-[18px] md:text-[20px] transition-colors cursor-pointer whitespace-nowrap ${
+                          selectedPlatformMode === tab.id
+                            ? 'bg-[#00a950] text-white shadow-xs'
+                            : 'text-[#1a252f] hover:bg-white/60'
+                        }`}
+                      >
+                        <span className="font-black tracking-tight">{tab.name}</span>
+                        {tab.note && (
+                          <span className="font-semibold text-[11.5px] sm:text-[15px] md:text-[17px] opacity-90">
+                            {tab.note}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                </div>
+              )}
+              {enabledPlatforms.length === 0 && (
+                <div className="mt-5 max-w-2xl mx-auto px-4 py-3 rounded bg-amber-50 border border-amber-200 text-amber-800 text-sm font-medium">
+                  All download services are temporarily paused. Please check back later.
                 </div>
               )}
 
@@ -1980,8 +2060,7 @@ export default function App() {
                       </h2>
                     </div>
                     <span className="text-xs sm:text-sm text-slate-300">
-                      {settings.updatesSectionSubtitle ||
-                        'YouTube · TikTok · Facebook Engine'}
+                      {settings.updatesSectionSubtitle || enabledEngineSummary}
                     </span>
                   </div>
 
