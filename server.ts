@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
+import ffmpegStatic from 'ffmpeg-static';
 import type {
   PlatformType,
   ResolvedVideo,
@@ -65,6 +66,15 @@ function findExecutableBinary(candidates: string[], commandName: string): string
 }
 
 function getFfmpegBin(): string {
+  const staticPath =
+    typeof ffmpegStatic === 'string' && ffmpegStatic.trim()
+      ? ffmpegStatic.trim()
+      : path.join(__dirname, 'node_modules', 'ffmpeg-static', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
+  if (staticPath && fs.existsSync(staticPath)) {
+    try {
+      fs.chmodSync(staticPath, 0o755);
+    } catch {}
+  }
   return findExecutableBinary(
     [
       process.env.FFMPEG_PATH || '',
@@ -72,6 +82,7 @@ function getFfmpegBin(): string {
       '/usr/local/bin/ffmpeg',
       '/opt/ffmpeg/bin/ffmpeg',
       '/bin/ffmpeg',
+      staticPath,
     ],
     'ffmpeg'
   );
@@ -1504,15 +1515,15 @@ async function fetchCliptoYouTubeAudio(youtubeUrl: string, jobId: string): Promi
     const tmpMp3 = `${outMp3Path}.${Date.now()}.tmp`;
     const ua =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
         if (attempt > 0) {
-          await new Promise((r) => setTimeout(r, attempt * 450));
+          await new Promise((r) => setTimeout(r, attempt * 500));
         }
         const csrfRes = await fetchWithTimeout(
           'https://www.clipto.com/api/csrf',
           { headers: { 'User-Agent': ua } },
-          5500
+          6500
         );
         if (!csrfRes.ok) continue;
 
@@ -1542,14 +1553,14 @@ async function fetchCliptoYouTubeAudio(youtubeUrl: string, jobId: string): Promi
               Referer: 'https://www.clipto.com/media-downloader/youtube-downloader',
             },
           },
-          18000
+          28000
         );
         const ct = (audioRes.headers.get('content-type') || '').toLowerCase();
         if (audioRes.ok && audioRes.body && !ct.includes('application/json') && !ct.includes('text/html')) {
           const reader = audioRes.body.getReader();
           const chunks: Uint8Array[] = [];
           let totalBytes = 0;
-          const maxBytes = 8 * 1024 * 1024; // Cap at 8MB (~5-6 mins of MP3 audio) for fast generation
+          const maxBytes = 10 * 1024 * 1024; // Cap at 10MB (~6-8 mins of MP3 audio)
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
@@ -1565,7 +1576,10 @@ async function fetchCliptoYouTubeAudio(youtubeUrl: string, jobId: string): Promi
             }
           }
           const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-          if (buf.length > 4000) {
+          const firstNonSpace = buf.subarray(0, 64).toString('utf8').trimStart();
+          const looksLikeErrorDoc =
+            firstNonSpace.startsWith('{') || firstNonSpace.startsWith('<');
+          if (buf.length > 4000 && !looksLikeErrorDoc) {
             fs.writeFileSync(tmpMp3, buf);
             if (isSafeAtomicMove(tmpMp3, outMp3Path)) {
               return outMp3Path;
@@ -2889,44 +2903,52 @@ async function prepareVerifiedMediaFile(opts: {
             fetchCoverTask,
           ]);
 
-          if (hasCover && fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000 && realYtMp3 && fs.existsSync(realYtMp3)) {
-            const imgProbe = await probeMediaStreams(coverImgPath);
-            const isVertical =
-              imgProbe.width > 0 && imgProbe.height > 0
-                ? imgProbe.height > imgProbe.width
-                : opts.sourceUrl?.includes('/shorts/') || false;
-
+          const coverReady =
+            hasCover && fs.existsSync(coverImgPath) && fs.statSync(coverImgPath).size >= 1000;
+          if (realYtMp3 && fs.existsSync(realYtMp3)) {
             const vW = isNormal ? 480 : 720;
             const vH = isNormal ? 854 : 1280;
             const lW = isNormal ? 854 : 1280;
             const lH = isNormal ? 480 : 720;
 
+            let inputArgs: string[];
             let vfFilter: string;
-            if (isVertical) {
-              if (imgProbe.height > imgProbe.width) {
-                vfFilter = `scale=${vW}:${vH}:force_original_aspect_ratio=increase,crop=${vW}:${vH},format=yuv420p`;
+            if (coverReady) {
+              const imgProbe = await probeMediaStreams(coverImgPath);
+              const isVertical =
+                imgProbe.width > 0 && imgProbe.height > 0
+                  ? imgProbe.height > imgProbe.width
+                  : opts.sourceUrl?.includes('/shorts/') || false;
+
+              if (isVertical) {
+                if (imgProbe.height > imgProbe.width) {
+                  vfFilter = `scale=${vW}:${vH}:force_original_aspect_ratio=increase,crop=${vW}:${vH},format=yuv420p`;
+                } else {
+                  vfFilter = `crop=202:360:139:0,scale=${vW}:${vH},format=yuv420p`;
+                }
+              } else if (imgProbe.width === 480 && imgProbe.height === 360) {
+                vfFilter = `crop=480:270:0:45,scale=${lW}:${lH},format=yuv420p`;
               } else {
-                vfFilter = `crop=202:360:139:0,scale=${vW}:${vH},format=yuv420p`;
+                vfFilter = `scale=${lW}:${lH}:force_original_aspect_ratio=decrease,pad=${lW}:${lH}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
               }
-            } else if (imgProbe.width === 480 && imgProbe.height === 360) {
-              vfFilter = `crop=480:270:0:45,scale=${lW}:${lH},format=yuv420p`;
+              inputArgs = ['-loop', '1', '-framerate', '1', '-i', coverImgPath];
             } else {
-              vfFilter = `scale=${lW}:${lH}:force_original_aspect_ratio=decrease,pad=${lW}:${lH}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`;
+              const isVertical = opts.sourceUrl?.includes('/shorts/') || false;
+              const cw = isVertical ? vW : lW;
+              const ch = isVertical ? vH : lH;
+              inputArgs = ['-f', 'lavfi', '-i', `color=c=#0f172a:s=${cw}x${ch}:r=1`];
+              vfFilter = 'format=yuv420p';
             }
 
             const audioProbe = await probeMediaStreams(realYtMp3);
-            const maxDur = audioProbe.duration > 0 ? String(Math.min(600, Math.ceil(audioProbe.duration))) : '60';
+            const maxDur =
+              audioProbe.duration > 0 ? String(Math.min(600, Math.ceil(audioProbe.duration))) : '600';
 
             await execFileAsync(
               FFMPEG_BIN,
               [
                 '-y',
-                '-loop',
-                '1',
-                '-framerate',
-                '1',
-                '-i',
-                coverImgPath,
+                ...inputArgs,
                 '-i',
                 realYtMp3,
                 '-t',
@@ -2966,14 +2988,17 @@ async function prepareVerifiedMediaFile(opts: {
                 '+faststart',
                 outTmpPath,
               ],
-              { timeout: 25000 }
+              { timeout: 45000 }
             );
 
             if (await commitAtomic(outTmpPath, 'mp4')) {
               return outPath;
             }
+          } else {
+            console.warn(`[Strategy B] No YouTube audio retrieved for ${vid}`);
           }
-        } catch {
+        } catch (sbErr: any) {
+          console.warn('[Strategy B] failed:', sbErr?.message || sbErr);
           try {
             if (fs.existsSync(outTmpPath)) fs.unlinkSync(outTmpPath);
           } catch {}
