@@ -6,6 +6,7 @@ tmp
 server.js
 server.mjs
 server-dist.cjs
+server-dist.cjs.hash
 data
 bin
 .htaccess

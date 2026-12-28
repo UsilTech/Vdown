@@ -1,6 +1,7 @@
 // Entry point for cPanel Node.js App (Phusion Passenger / CloudLinux lsnode)
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 try {
@@ -12,33 +13,57 @@ if (!process.env.NODE_ENV) {
   process.env.NODE_ENV = 'production';
 }
 
-function getNewestMtimeMs(targetPath) {
+function updateHashForPath(hash, targetPath, contents) {
   try {
     const stat = fs.statSync(targetPath);
-    if (!stat.isDirectory()) return stat.mtimeMs;
-    let newest = stat.mtimeMs;
-    for (const entry of fs.readdirSync(targetPath)) {
-      const childMtime = getNewestMtimeMs(path.join(targetPath, entry));
-      if (childMtime > newest) newest = childMtime;
+    if (!stat.isDirectory()) {
+      hash.update(path.relative(__dirname, targetPath));
+      hash.update('\0');
+      if (contents) {
+        hash.update(fs.readFileSync(targetPath));
+      } else {
+        hash.update(String(stat.size));
+      }
+      hash.update('\0');
+      return;
     }
-    return newest;
+    const entries = fs.readdirSync(targetPath).sort();
+    for (const entry of entries) {
+      updateHashForPath(hash, path.join(targetPath, entry), contents);
+    }
+  } catch {}
+}
+
+function computeHash(specs) {
+  const hash = crypto.createHash('sha256');
+  for (const [targetPath, contents] of specs) {
+    updateHashForPath(hash, targetPath, contents);
+  }
+  return hash.digest('hex');
+}
+
+function readHashFile(filePath) {
+  try {
+    return fs.readFileSync(filePath, 'utf8').trim();
   } catch {
-    return 0;
+    return '';
   }
 }
 
-const distIndex = path.join(__dirname, 'dist', 'index.html');
+const distDir = path.join(__dirname, 'dist');
+const distIndex = path.join(distDir, 'index.html');
+const distHashFile = path.join(distDir, '.build-hash');
 const serverBundle = path.join(__dirname, 'server-dist.cjs');
+const serverHashFile = path.join(__dirname, 'server-dist.cjs.hash');
 
-const distMtime = getNewestMtimeMs(distIndex);
-const frontendSourceMtime = Math.max(
-  getNewestMtimeMs(path.join(__dirname, 'src')),
-  getNewestMtimeMs(path.join(__dirname, 'public')),
-  getNewestMtimeMs(path.join(__dirname, 'index.html')),
-  getNewestMtimeMs(path.join(__dirname, 'vite.config.ts'))
-);
+const frontendHash = computeHash([
+  [path.join(__dirname, 'src'), true],
+  [path.join(__dirname, 'index.html'), true],
+  [path.join(__dirname, 'vite.config.ts'), true],
+  [path.join(__dirname, 'public'), false],
+]);
 
-if (!fs.existsSync(distIndex) || frontendSourceMtime > distMtime) {
+if (!fs.existsSync(distIndex) || readHashFile(distHashFile) !== frontendHash) {
   const localViteBin = path.join(__dirname, 'node_modules', 'vite', 'bin', 'vite.js');
   const viteBin = fs.existsSync(localViteBin)
     ? localViteBin
@@ -57,15 +82,17 @@ if (!fs.existsSync(distIndex) || frontendSourceMtime > distMtime) {
       NODE_OPTIONS: '--max-old-space-size=512',
     },
   });
+  try {
+    fs.writeFileSync(distHashFile, frontendHash, 'utf8');
+  } catch {}
 }
 
-const bundleMtime = getNewestMtimeMs(serverBundle);
-const serverSourceMtime = Math.max(
-  getNewestMtimeMs(path.join(__dirname, 'server.ts')),
-  getNewestMtimeMs(path.join(__dirname, 'src', 'types.ts'))
-);
+const serverHash = computeHash([
+  [path.join(__dirname, 'server.ts'), true],
+  [path.join(__dirname, 'src', 'types.ts'), true],
+]);
 
-if (!fs.existsSync(serverBundle) || serverSourceMtime > bundleMtime) {
+if (!fs.existsSync(serverBundle) || readHashFile(serverHashFile) !== serverHash) {
   process.env.MALLOC_ARENA_MAX = process.env.MALLOC_ARENA_MAX || '2';
   process.env.GOMAXPROCS = process.env.GOMAXPROCS || '1';
   require('esbuild').buildSync({
@@ -76,6 +103,10 @@ if (!fs.existsSync(serverBundle) || serverSourceMtime > bundleMtime) {
     packages: 'external',
     outfile: serverBundle,
   });
+  try {
+    fs.writeFileSync(serverHashFile, serverHash, 'utf8');
+  } catch {}
 }
 
 require(serverBundle);
+
