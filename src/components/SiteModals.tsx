@@ -36,7 +36,7 @@ interface SiteModalsProps {
   onClose: () => void;
   onSelectSampleUrl: (url: string) => void;
   onTriggerDownload: (video: ResolvedVideo, format: VideoFormat) => void;
-  onAdminAuthenticated: (token?: string) => void;
+  onAdminAuthenticated: () => void;
 }
 
 export const SiteModals: React.FC<SiteModalsProps> = ({
@@ -131,7 +131,7 @@ export const SiteModals: React.FC<SiteModalsProps> = ({
         localStorage.removeItem('vdown_saved_username');
         localStorage.removeItem('vdown_saved_password');
       }
-      onAdminAuthenticated(typeof data.token === 'string' ? data.token : undefined);
+      onAdminAuthenticated();
     } catch (err: any) {
       setAdminLoginError(err.message || 'Authentication failed.');
     } finally {

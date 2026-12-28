@@ -75,8 +75,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
     .slice(0, 2)
     .map((f, idx) => ({
       ...f,
-      quality: idx === 0 ? '720p HD' : '360p Normal',
-      label: idx === 0 ? 'Download Video in 720p HD' : 'Download Video in 360p Normal',
+      quality: idx === 0 ? 'HD Quality' : 'Normal Quality',
+      label: idx === 0 ? 'Download Video in HD Quality' : 'Download Video in Normal Quality',
     }));
   const audioFormats: VideoFormat[] = video.formats
     .filter((f) => f.type === 'audio')

@@ -405,7 +405,7 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
   facebookEnabled: true,
   tiktokRemoveWatermarkDefault: true,
   facebookHdDefault: true,
-  maxVideoResolution: '720p',
+  maxVideoResolution: '1080p',
   mp3Bitrate: '320kbps',
   rateLimitPerMinute: 60,
   maintenanceMode: false,
@@ -482,7 +482,7 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
     closable: true,
   },
   maxDownloadSizeMb: 1024,
-  defaultQuality: '720p',
+  defaultQuality: '1080p',
   cacheRetentionHours: 24,
   robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: https://vdown.one/sitemap.xml',
   enableSitemap: true,
@@ -599,7 +599,6 @@ export default function App() {
       return false;
     }
   });
-  const [adminToken, setAdminToken] = useState<string>('');
   const initialRoute = resolveRouteFromLocation(isAdminAuthenticated);
   const [viewMode, setViewMode] = useState<'public' | 'admin'>(initialRoute.viewMode);
   const [lang, setLang] = useState<LanguageCode>('EN');
@@ -1395,20 +1394,11 @@ export default function App() {
   if (viewMode === 'admin' && isAdminAuthenticated) {
     return (
       <AdminDashboard
-        adminToken={adminToken}
-        onAdminTokenChange={setAdminToken}
         onBackToSite={() => {
           closeFullPage(true);
           loadBootstrapData();
         }}
         onLogout={() => {
-          if (adminToken) {
-            fetch('/api/admin/logout', {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${adminToken}` },
-            }).catch(() => {});
-          }
-          setAdminToken('');
           sessionStorage.removeItem('vdown_admin_auth');
           localStorage.removeItem('vdown_admin_auth');
           setIsAdminAuthenticated(false);
@@ -1742,8 +1732,7 @@ export default function App() {
               handleResolveUrl(url);
             }}
             onTriggerDownload={handleTriggerDownload}
-            onAdminAuthenticated={(token) => {
-              if (token) setAdminToken(token);
+            onAdminAuthenticated={() => {
               setIsAdminAuthenticated(true);
               setActiveModal(null);
               setViewMode('admin');

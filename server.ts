@@ -1,6 +1,5 @@
 import express from 'express';
 import { execFile, execFileSync } from 'child_process';
-import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -42,8 +41,6 @@ const DB_FILE = path.join(DATA_DIR, 'store.json');
 const BIN_DIR = path.join(RUNTIME_DIR, 'bin');
 const CACHE_DIR = path.join(DATA_DIR, 'media_cache');
 const YT_DLP_BIN = path.join(BIN_DIR, 'yt-dlp');
-const APP_COOKIES_FILE = path.join(RUNTIME_DIR, 'cookies.txt');
-const MAX_COOKIE_FILE_BYTES = 95 * 1024;
 
 function findExecutableBinary(candidates: string[], commandName: string): string {
   for (const candidate of candidates) {
@@ -129,137 +126,6 @@ function getYtDlpInvocation(): { cmd: string; prefixArgs: string[] } | null {
     } catch {}
   }
   return null;
-}
-
-function isValidCookieFile(filePath: string): boolean {
-  try {
-    if (!filePath || !fs.existsSync(filePath)) return false;
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile() || stat.size <= 20) return false;
-    const fd = fs.openSync(filePath, 'r');
-    try {
-      const readLen = Math.min(stat.size, 4096);
-      const buf = Buffer.alloc(readLen);
-      const bytesRead = fs.readSync(fd, buf, 0, readLen, 0);
-      const sample = buf.slice(0, bytesRead).toString('utf8');
-      return sample.includes('\t') || sample.toLowerCase().includes('netscape');
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return false;
-  }
-}
-
-function validateNetscapeCookieContent(raw: string): {
-  valid: boolean;
-  lineCount: number;
-  normalized: string;
-  error?: string;
-} {
-  const normalized = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
-  if (!normalized) {
-    return { valid: false, lineCount: 0, normalized: '', error: 'Cookie content is empty.' };
-  }
-  const byteLen = Buffer.byteLength(normalized, 'utf8');
-  if (byteLen > MAX_COOKIE_FILE_BYTES) {
-    return {
-      valid: false,
-      lineCount: 0,
-      normalized: '',
-      error: 'Cookie file is too large (max 95 KB). Export YouTube cookies only.',
-    };
-  }
-  const trimmedStart = normalized.toLowerCase();
-  if (trimmedStart.startsWith('<!doctype') || trimmedStart.startsWith('<html') || trimmedStart.startsWith('{')) {
-    return {
-      valid: false,
-      lineCount: 0,
-      normalized: '',
-      error: 'Please paste Netscape cookies.txt format (tab-separated lines), not JSON or HTML.',
-    };
-  }
-  const lines = normalized.split('\n');
-  let cookieLines = 0;
-  for (const line of lines) {
-    const t = line.trim();
-    if (!t || (t.startsWith('#') && !t.startsWith('#HttpOnly_'))) continue;
-    const cols = t.split('\t');
-    if (cols.length >= 7 && cols[0].includes('.')) {
-      cookieLines++;
-    }
-  }
-  if (cookieLines < 1) {
-    return {
-      valid: false,
-      lineCount: 0,
-      normalized: '',
-      error: 'No valid Netscape cookie rows found. Export YouTube cookies in Netscape format.',
-    };
-  }
-  const withHeader = normalized.toLowerCase().includes('netscape')
-    ? `${normalized}\n`
-    : `# Netscape HTTP Cookie File\n${normalized}\n`;
-  return { valid: true, lineCount: cookieLines, normalized: withHeader };
-}
-
-function getCookieFileStats(filePath: string): {
-  sizeBytes: number;
-  lineCount: number;
-  updatedAt: string;
-} | null {
-  try {
-    const stat = fs.statSync(filePath);
-    if (!stat.isFile()) return null;
-    const content = fs.readFileSync(filePath, 'utf8');
-    let lineCount = 0;
-    for (const line of content.split(/\r?\n/)) {
-      const t = line.trim();
-      if (!t || (t.startsWith('#') && !t.startsWith('#HttpOnly_'))) continue;
-      if (t.split('\t').length >= 7) lineCount++;
-    }
-    return {
-      sizeBytes: stat.size,
-      lineCount,
-      updatedAt: stat.mtime.toISOString(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function getYtDlpCookiePath(): string {
-  const envPath = (process.env.VDOWN_YT_COOKIES || '').trim();
-  const candidates = [envPath, APP_COOKIES_FILE];
-  for (const candidate of candidates) {
-    if (candidate && isValidCookieFile(candidate)) {
-      return candidate;
-    }
-  }
-  return '';
-}
-
-function getCookieStatus() {
-  const envPath = (process.env.VDOWN_YT_COOKIES || '').trim();
-  const envValid = Boolean(envPath && isValidCookieFile(envPath));
-  const appValid = isValidCookieFile(APP_COOKIES_FILE);
-  const activePath = envValid ? envPath : appValid ? APP_COOKIES_FILE : '';
-  const source: 'env' | 'app' | 'none' = envValid ? 'env' : appValid ? 'app' : 'none';
-  const stats = activePath ? getCookieFileStats(activePath) : null;
-  return {
-    configured: Boolean(activePath),
-    source,
-    appFileExists: appValid,
-    envOverridesApp: envValid && appValid,
-    sizeBytes: stats?.sizeBytes || 0,
-    lineCount: stats?.lineCount || 0,
-    updatedAt: stats?.updatedAt || null,
-  };
-}
-
-function getYtDlpCookieArgs(): string[] {
-  const cookiePath = getYtDlpCookiePath();
-  return cookiePath ? ['--cookies', cookiePath] : [];
 }
 
 function hasValidMp4Header(filePath: string, minBytes = 10000): boolean {
@@ -631,7 +497,7 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
     facebookEnabled: true,
     tiktokRemoveWatermarkDefault: true,
     facebookHdDefault: true,
-    maxVideoResolution: '720p',
+    maxVideoResolution: '1080p',
     mp3Bitrate: '320kbps',
     rateLimitPerMinute: 60,
     maintenanceMode: false,
@@ -708,7 +574,7 @@ For copyright notices or legal questions, please contact **info@vdown.one**.`,
       closable: true,
     },
     maxDownloadSizeMb: 1024,
-    defaultQuality: '720p',
+    defaultQuality: '1080p',
     cacheRetentionHours: 24,
     robotsTxtContent: 'User-agent: *\nAllow: /\nDisallow: /api/admin/\nDisallow: /admin\nSitemap: https://vdown.one/sitemap.xml',
     enableSitemap: true,
@@ -1508,7 +1374,7 @@ async function fetchCnvYouTubeMp4Url(
     if (!skipDbCache) {
       try {
         const cachedUrl = await Promise.any(
-          [720, 480, 360].map(async (q) => {
+          [360, 720, 480, 1080].map(async (q) => {
             const dbRes = await fetchWithTimeout(
               'https://cnvmp3.com/check_database.php',
               {
@@ -1918,7 +1784,6 @@ async function tryYtDlpExtract(url: string): Promise<{
       inv.cmd,
       [
         ...inv.prefixArgs,
-        ...getYtDlpCookieArgs(),
         '--dump-single-json',
         '--no-playlist',
         '--no-warnings',
@@ -1961,7 +1826,7 @@ async function tryYtDlpExtract(url: string): Promise<{
           muxedSdUrl = f.url;
         }
 
-        // Standard progressive MP4 with explicit vcodec != none AND acodec != none (capped to 360p-720p)
+        // Standard progressive MP4 with explicit vcodec != none AND acodec != none
         if (
           f.ext === 'mp4' &&
           f.vcodec &&
@@ -1969,26 +1834,18 @@ async function tryYtDlpExtract(url: string): Promise<{
           f.acodec &&
           f.acodec !== 'none'
         ) {
-          const fh = f.height || 0;
-          if (fh >= 360 && fh <= 720) {
-            if (fh >= 640 || !muxedHdUrl) {
-              muxedHdUrl = f.url;
-            }
-            if (fh <= 480) {
-              muxedSdUrl = f.url;
-            }
-          } else if (fh === 0) {
-            if (!muxedHdUrl) muxedHdUrl = f.url;
+          if ((f.height || 0) >= 720 || !muxedHdUrl) {
+            muxedHdUrl = f.url;
+          }
+          if ((f.height || 0) > 0 && (f.height || 0) <= 480) {
+            muxedSdUrl = f.url;
           }
         }
 
-        // DASH video-only streams (prefer H.264 avc1 within 360p-720p)
+        // DASH video-only streams (prefer H.264 avc1)
         if (f.ext === 'mp4' && f.vcodec && f.vcodec !== 'none' && f.acodec === 'none') {
-          const fh = f.height || 0;
-          if (fh === 0 || (fh >= 360 && fh <= 720)) {
-            if (!bestVideoOnlyUrl || String(f.vcodec).startsWith('avc')) {
-              bestVideoOnlyUrl = f.url;
-            }
+          if (!bestVideoOnlyUrl || String(f.vcodec).startsWith('avc')) {
+            bestVideoOnlyUrl = f.url;
           }
         }
 
@@ -2371,10 +2228,10 @@ async function prepareVerifiedMediaFile(opts: {
       }
 
       // --- MP4 VIDEO + GUARANTEED CONSTRAINED BASELINE H.264 & AAC-LC STEREO PREPARATION ---
-      // Universal video & audio encoding args capped to max 720p for fast, lightweight playback everywhere
+      // Universal video & audio encoding args ensuring Android/iOS/desktop playback
       const UNIVERSAL_VIDEO_ARGS = [
         '-vf',
-        "scale=w='if(lt(iw,ih),min(iw,720),min(iw,1280))':h=-2:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+        "scale=w='if(lt(iw,ih),min(iw,1080),min(iw,1920))':h=-2:flags=fast_bilinear,pad=ceil(iw/2)*2:ceil(ih/2)*2:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
         '-c:v',
         'libx264',
         '-profile:v',
@@ -2857,10 +2714,9 @@ async function prepareVerifiedMediaFile(opts: {
       }
 
       // Strategy C (promoted BEFORE still-image fallback!): Use yt-dlp + FFmpeg for live stream extraction.
-      // For YouTube without cookies, skip for 10 min after a bot-check failure so downloads never hang waiting on yt-dlp.
-      const hasYtCookies = getYtDlpCookieArgs().length > 0;
+      // For YouTube, skip for 10 min after a bot-check failure so downloads never hang waiting on yt-dlp.
       const skipYtDlpForYt =
-        opts.platform === 'youtube' && !hasYtCookies && Date.now() < ytDlpYtBlockedUntil;
+        opts.platform === 'youtube' && Date.now() < ytDlpYtBlockedUntil;
       if (opts.sourceUrl && opts.sourceUrl.startsWith('http') && !skipYtDlpForYt) {
         await ensureYtDlpBinary();
         const inv = getYtDlpInvocation();
@@ -2871,21 +2727,20 @@ async function prepareVerifiedMediaFile(opts: {
             if (fs.existsSync(ytdlpTempOut)) fs.unlinkSync(ytdlpTempOut);
             const ytdlpArgs = [
               ...inv.prefixArgs,
-              ...getYtDlpCookieArgs(),
               ...(hasFfmpeg ? ['--ffmpeg-location', FFMPEG_BIN] : []),
               '--no-playlist',
               '--no-warnings',
               '--no-check-certificates',
               '--socket-timeout',
-              opts.platform === 'youtube' && !hasYtCookies ? '6' : '10',
+              opts.platform === 'youtube' ? '6' : '10',
               '-f',
               hasFfmpeg
                 ? isNormal
-                  ? 'best[height<=360][ext=mp4][acodec!=none][vcodec!=none]/best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/bestvideo[height<=480][height>=360][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[ext=mp4]/best'
-                  : 'best[height<=720][height>=360][ext=mp4][acodec!=none][vcodec!=none]/bestvideo[height<=720][height>=360][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[ext=mp4]/best'
+                  ? 'best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/bestvideo[height<=480][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=480][ext=mp4]/best[ext=mp4]/best'
+                  : 'best[height<=1080][ext=mp4][acodec!=none][vcodec!=none]/bestvideo[height<=1080][vcodec^=avc]+bestaudio[ext=m4a]/best[height<=1080][ext=mp4]/best[ext=mp4]/best'
                 : isNormal
-                  ? 'best[height<=360][ext=mp4][acodec!=none][vcodec!=none]/best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/best[ext=mp4]/best'
-                  : 'best[height<=720][height>=360][ext=mp4][acodec!=none][vcodec!=none]/best[height<=720][ext=mp4]/best[ext=mp4]/best',
+                  ? 'best[height<=480][ext=mp4][acodec!=none][vcodec!=none]/best[ext=mp4]/best'
+                  : 'best[height<=1080][ext=mp4][acodec!=none][vcodec!=none]/best[ext=mp4]/best',
               ...(hasFfmpeg ? ['--merge-output-format', 'mp4'] : []),
               '-o',
               ytdlpTempOut,
@@ -2893,7 +2748,7 @@ async function prepareVerifiedMediaFile(opts: {
             ];
 
             await execFileAsync(inv.cmd, ytdlpArgs, {
-              timeout: opts.platform === 'youtube' && !hasYtCookies ? 8000 : 28000,
+              timeout: opts.platform === 'youtube' ? 8000 : 28000,
             });
 
             if (fs.existsSync(ytdlpTempOut) && hasValidMp4Header(ytdlpTempOut, 15000)) {
@@ -2976,7 +2831,6 @@ async function prepareVerifiedMediaFile(opts: {
             );
             if (
               opts.platform === 'youtube' &&
-              !hasYtCookies &&
               (isTimeout || errText.includes('not a bot') || errText.includes('sign in to confirm'))
             ) {
               ytDlpYtBlockedUntil = Date.now() + 10 * 60 * 1000;
@@ -3317,20 +3171,20 @@ async function resolveTikTok(url: string, videoId: string): Promise<ResolvedVide
   const formats: VideoFormat[] = [
     {
       id: 'tt-hd-nowm',
-      quality: '720p HD',
-      label: 'Download Video in 720p HD',
+      quality: 'HD Quality',
+      label: 'Download Video in HD Quality',
       ext: 'mp4',
       type: 'video',
       size: hdSize,
       noWatermark: true,
-      fps: 30,
+      fps: 60,
       directUrl: primaryStreamUrl,
       audioUrl: primaryAudioUrl,
     },
     {
       id: 'tt-sd-nowm',
-      quality: '360p Normal',
-      label: 'Download Video in 360p Normal',
+      quality: 'Normal Quality',
+      label: 'Download Video in Normal Quality',
       ext: 'mp4',
       type: 'video',
       size: sdSize,
@@ -3537,6 +3391,13 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
     }
   }
   if (durationSec <= 0) durationSec = isShort ? 30 : 180;
+  if (hdStatBytes <= 0) {
+    const estHdMb = Math.max(1.1, (durationSec / 60) * 6.5);
+    const estSdMb = Math.max(0.5, estHdMb * 0.52);
+    hdSize = `${estHdMb.toFixed(1)} MB`;
+    sdSize = `${estSdMb.toFixed(1)} MB`;
+    mobileSize = sdSize;
+  }
   let mp3StudioSize = `${Math.max(0.8, (durationSec / 60) * 1.5).toFixed(1)} MB`;
   let mp3CompactSize = `${Math.max(0.4, (durationSec / 60) * 0.8).toFixed(1)} MB`;
 
@@ -3601,20 +3462,20 @@ async function resolveYouTube(url: string, videoId: string): Promise<ResolvedVid
   const formats: VideoFormat[] = [
     {
       id: 'yt-1080p',
-      quality: '720p HD',
-      label: 'Download Video in 720p HD',
+      quality: 'HD Quality',
+      label: 'Download Video in HD Quality',
       ext: 'mp4',
       type: 'video',
       size: hdSize,
       noWatermark: true,
-      fps: 30,
+      fps: 60,
       directUrl: muxedVideoUrl,
       audioUrl: muxedVideoUrl,
     },
     {
       id: 'yt-720p',
-      quality: '360p Normal',
-      label: 'Download Video in 360p Normal',
+      quality: 'Normal Quality',
+      label: 'Download Video in Normal Quality',
       ext: 'mp4',
       type: 'video',
       size: sdSize,
@@ -3997,20 +3858,20 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
   const formats: VideoFormat[] = [
     {
       id: 'fb-hd-1080',
-      quality: '720p HD',
-      label: 'Download Video in 720p HD',
+      quality: 'HD Quality',
+      label: 'Download Video in HD Quality',
       ext: 'mp4',
       type: 'video',
       size: hdSizeLabel,
       noWatermark: true,
-      fps: 30,
+      fps: 60,
       directUrl: resolvedHd,
       audioUrl: resolvedAudio,
     },
     {
       id: 'fb-sd-720',
-      quality: '360p Normal',
-      label: 'Download Video in 360p Normal',
+      quality: 'Normal Quality',
+      label: 'Download Video in Normal Quality',
       ext: 'mp4',
       type: 'video',
       size: sdSizeLabel,
@@ -4464,7 +4325,7 @@ async function startServer() {
         platform,
         title: resolved.title,
         url: normalizedUrl,
-        quality: resolved.formats[0]?.quality || '720p HD',
+        quality: resolved.formats[0]?.quality || 'HD Quality',
         ext: resolved.formats[0]?.ext || 'mp4',
         size: resolved.formats[0]?.size || '14.4 MB',
         status: 'resolved',
@@ -4865,7 +4726,7 @@ async function startServer() {
       formatId.includes('mp3')
         ? 'mp3'
         : 'mp4';
-    const quality = String(req.query.quality || (ext === 'mp3' ? '320kbps' : '720p'));
+    const quality = String(req.query.quality || (ext === 'mp3' ? '320kbps' : '1080p'));
     const directUrlParam = String(req.query.directUrl || '');
     const audioUrlParam = String(req.query.audioUrl || '');
 
@@ -5089,58 +4950,15 @@ async function startServer() {
     res.json({ success: true, message: newMsg });
   });
 
-  const ADMIN_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-  const adminSessionTokens = new Map<string, number>();
-
-  function pruneExpiredAdminTokens() {
-    const now = Date.now();
-    for (const [tok, exp] of adminSessionTokens.entries()) {
-      if (exp <= now) adminSessionTokens.delete(tok);
-    }
-  }
-
-  function extractBearerToken(req: express.Request): string {
-    const authHeader = String(req.headers.authorization || '').trim();
-    if (!authHeader.toLowerCase().startsWith('bearer ')) return '';
-    return authHeader.slice(7).trim();
-  }
-
-  function requireAdminBearerToken(
-    req: express.Request,
-    res: express.Response,
-    next: express.NextFunction
-  ) {
-    pruneExpiredAdminTokens();
-    const token = extractBearerToken(req);
-    const exp = token ? adminSessionTokens.get(token) : undefined;
-    if (!token || !exp || exp <= Date.now()) {
-      res.status(401).json({ error: 'Admin session verification required.' });
-      return;
-    }
-    next();
-  }
-
-  function timingSafeEqualStr(a: string, b: string): boolean {
-    const bufA = Buffer.from(a, 'utf8');
-    const bufB = Buffer.from(b, 'utf8');
-    if (bufA.length !== bufB.length) return false;
-    return crypto.timingSafeEqual(bufA, bufB);
-  }
-
   app.post('/api/admin/login', (req, res) => {
     const { username, password } = req.body as { username?: string; password?: string };
     const expectedUser = (process.env.ADMIN_USERNAME || '@VdowN').trim();
     const expectedPass = process.env.ADMIN_PASSWORD || '@dowNV?';
-    const userOk = timingSafeEqualStr(String(username || '').trim(), expectedUser);
-    const passOk = timingSafeEqualStr(String(password || ''), expectedPass);
-    if (userOk && passOk) {
-      pruneExpiredAdminTokens();
-      const token = crypto.randomBytes(32).toString('hex');
-      adminSessionTokens.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+    if (username?.trim() === expectedUser && password === expectedPass) {
       res.json({
         authenticated: true,
         username: expectedUser,
-        token,
+        token: 'vdown_session_verified_token',
       });
       return;
     }
@@ -5150,66 +4968,12 @@ async function startServer() {
     });
   });
 
-  app.post('/api/admin/logout', (req, res) => {
-    const token = extractBearerToken(req);
-    if (token) adminSessionTokens.delete(token);
-    res.json({ success: true });
-  });
-
   app.use('/api/admin', (_req, res, next) => {
     syncDbFromDisk();
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
     next();
-  });
-
-  app.get('/api/admin/cookies', requireAdminBearerToken, (_req, res) => {
-    res.json(getCookieStatus());
-  });
-
-  app.post('/api/admin/cookies', requireAdminBearerToken, (req, res) => {
-    const raw = (req.body as { content?: unknown })?.content;
-    if (typeof raw !== 'string') {
-      res.status(400).json({ error: 'Cookie content must be a text string.' });
-      return;
-    }
-    const validation = validateNetscapeCookieContent(raw);
-    if (!validation.valid) {
-      res.status(400).json({ error: validation.error || 'Invalid cookie format.' });
-      return;
-    }
-    try {
-      fs.mkdirSync(RUNTIME_DIR, { recursive: true });
-      const tmpPath = path.join(RUNTIME_DIR, `.cookies.${crypto.randomBytes(6).toString('hex')}.tmp`);
-      fs.writeFileSync(tmpPath, validation.normalized, { encoding: 'utf8', mode: 0o600 });
-      if (!isSafeAtomicMove(tmpPath, APP_COOKIES_FILE)) {
-        try {
-          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-        } catch {}
-        res.status(500).json({ error: 'Failed to save cookies file on the server.' });
-        return;
-      }
-      try {
-        fs.chmodSync(APP_COOKIES_FILE, 0o600);
-      } catch {}
-      ytDlpYtBlockedUntil = 0;
-      res.json({ saved: true, ...getCookieStatus() });
-    } catch {
-      res.status(500).json({ error: 'Unable to write cookies file to server storage.' });
-    }
-  });
-
-  app.delete('/api/admin/cookies', requireAdminBearerToken, (_req, res) => {
-    try {
-      if (fs.existsSync(APP_COOKIES_FILE)) {
-        fs.unlinkSync(APP_COOKIES_FILE);
-      }
-      ytDlpYtBlockedUntil = 0;
-      res.json({ deleted: true, ...getCookieStatus() });
-    } catch {
-      res.status(500).json({ error: 'Unable to remove saved cookies file.' });
-    }
   });
 
   app.get('/api/admin/dashboard', (_req, res) => {
@@ -5760,10 +5524,8 @@ ${itemsXml}
   }
 
   const onListen = () => {
-    const cookiesActive = Boolean(getYtDlpCookiePath());
-    const ffmpegActive = Boolean(FFMPEG_BIN && fs.existsSync(FFMPEG_BIN));
     console.log(
-      `VDOWN Full-Stack Server running on ${typeof PORT === 'number' ? `http://0.0.0.0:${PORT}` : PORT} (ytCookies=${cookiesActive ? 'active' : 'none'}, ffmpeg=${ffmpegActive ? 'yes' : 'no'})`
+      `VDOWN Full-Stack Server running on ${typeof PORT === 'number' ? `http://0.0.0.0:${PORT}` : PORT}`
     );
   };
 
