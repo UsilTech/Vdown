@@ -1275,8 +1275,15 @@ async function fetchCliptoMediaInfo(targetUrl: string): Promise<{
       rawDur = Math.round(rawDur / 1000);
     }
 
+    const rawCliptoTitle = data.title ? String(data.title).trim() : '';
+    const isGenericCliptoTitle =
+      !rawCliptoTitle ||
+      rawCliptoTitle === '- Facebook Reel' ||
+      rawCliptoTitle.toLowerCase() === 'facebook' ||
+      rawCliptoTitle.toLowerCase().startsWith('unknown tiktok aweme');
+
     return {
-      title: data.title && data.title !== '- Facebook Reel' ? data.title : undefined,
+      title: !isGenericCliptoTitle ? rawCliptoTitle : undefined,
       author: data.author && data.author !== 'User' ? data.author : undefined,
       thumbnail: data.thumbnail || undefined,
       durationSec: rawDur > 0 ? rawDur : undefined,
@@ -1762,6 +1769,95 @@ async function extractThumbnailFrame(
     } catch {}
   }
   return null;
+}
+
+const rawThumbnailUrls = new Map<string, string>();
+
+function isSafeRemoteImageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const h = parsed.hostname.toLowerCase();
+    if (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      h === '::1' ||
+      h.endsWith('.local') ||
+      h.endsWith('.internal') ||
+      /^10\./.test(h) ||
+      /^192\.168\./.test(h) ||
+      /^169\.254\./.test(h) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildThumbnailFetchHeaders(targetUrl: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+  };
+  if (targetUrl.includes('tiktok')) {
+    headers['Referer'] = 'https://www.tiktok.com/';
+  } else if (targetUrl.includes('fbcdn') || targetUrl.includes('facebook')) {
+    headers['Referer'] = 'https://www.facebook.com/';
+  } else if (targetUrl.includes('ytimg') || targetUrl.includes('youtube')) {
+    headers['Referer'] = 'https://www.youtube.com/';
+  }
+  return headers;
+}
+
+// Download a remote thumbnail URL directly to disk (works on cPanel with ZERO ffmpeg required)
+async function saveRemoteThumbnailToCache(
+  thumbUrl: string,
+  jobId: string,
+  stableKey?: string
+): Promise<string | null> {
+  if (!thumbUrl || !thumbUrl.startsWith('http') || !isSafeRemoteImageUrl(thumbUrl)) {
+    return null;
+  }
+  const safeJob = jobId.replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const safeStable = stableKey ? stableKey.replace(/[^a-zA-Z0-9_\-]/g, '_') : '';
+
+  if (rawThumbnailUrls.size > 400) {
+    const firstKey = rawThumbnailUrls.keys().next().value;
+    if (firstKey) rawThumbnailUrls.delete(firstKey);
+  }
+  rawThumbnailUrls.set(safeJob, thumbUrl);
+  if (safeStable) rawThumbnailUrls.set(safeStable, thumbUrl);
+
+  const thumbPath = path.join(CACHE_DIR, `${safeJob}_thumb.jpg`);
+  const stableThumbPath = safeStable ? path.join(CACHE_DIR, `${safeStable}_thumb.jpg`) : '';
+
+  try {
+    const imgRes = await fetchWithTimeout(
+      thumbUrl,
+      { headers: buildThumbnailFetchHeaders(thumbUrl), redirect: 'follow' },
+      6000
+    );
+    if (!imgRes.ok) return null;
+    const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
+    if (!ct.startsWith('image/')) return null;
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    if (buf.length < 500 || buf.length > 5 * 1024 * 1024) return null;
+
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(thumbPath, buf);
+    if (stableThumbPath && stableThumbPath !== thumbPath) {
+      try {
+        fs.writeFileSync(stableThumbPath, buf);
+      } catch {}
+    }
+    return thumbPath;
+  } catch {
+    return null;
+  }
 }
 
 // Extract metadata + progressive (muxed) AND split DASH video/audio URLs via yt-dlp
@@ -3031,7 +3127,12 @@ async function expandTikTokUrl(rawUrl: string): Promise<string> {
     );
     const finalUrl = res.url || rawUrl;
     if (finalUrl && finalUrl.includes('tiktok.com')) {
-      return finalUrl;
+      try {
+        const parsed = new URL(finalUrl);
+        return `${parsed.origin}${parsed.pathname}`;
+      } catch {
+        return finalUrl;
+      }
     }
   } catch {}
   return rawUrl;
@@ -3239,10 +3340,14 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
   }
 
   const mediaTokenForThumb = encodeMediaToken({ u: effectiveUrl, p: 'tiktok', v: videoId });
-  const extractedThumb = hasVerifiedLocal
+  let savedThumbPath: string | null = null;
+  if (thumbnail && thumbnail.startsWith('http')) {
+    savedThumbPath = await saveRemoteThumbnailToCache(thumbnail, jobId, `tiktok_${videoId}`);
+  }
+  const extractedThumb = !savedThumbPath && hasVerifiedLocal
     ? await extractThumbnailFrame(verifiedPath, jobId, `tiktok_${videoId}`)
     : null;
-  const finalThumbnail = extractedThumb || thumbnail
+  const finalThumbnail = savedThumbPath || extractedThumb || (thumbnail && thumbnail.startsWith('http'))
     ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaTokenForThumb)}`
     : '';
 
@@ -3784,6 +3889,47 @@ async function fetchFacebookHtmlInfo(targetUrl: string): Promise<{
     } catch {}
   }
 
+  // Native fallback: Facebook's public video embed plugin returns direct hd_src / sd_src MP4 URLs
+  // with zero dependency on third-party APIs, cookies, yt-dlp, or ffmpeg.
+  if (!result.progressiveHd && !result.progressiveSd) {
+    try {
+      const pluginUrl = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(targetUrl)}`;
+      const plugRes = await fetchWithTimeout(
+        pluginUrl,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9',
+          },
+        },
+        6500
+      );
+      if (plugRes.ok) {
+        const plugHtml = await plugRes.text();
+        const hdRaw =
+          plugHtml.match(/"hd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"hd_src":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"browser_native_hd_url":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"playable_url_quality_hd":"([^"]+)"/)?.[1];
+        const sdRaw =
+          plugHtml.match(/"sd_src_no_ratelimit":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"sd_src":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"browser_native_sd_url":"([^"]+)"/)?.[1] ||
+          plugHtml.match(/"playable_url":"([^"]+)"/)?.[1];
+        if (hdRaw && !result.progressiveHd) result.progressiveHd = unescapeFbJsonUrl(hdRaw);
+        if (sdRaw && !result.progressiveSd) result.progressiveSd = unescapeFbJsonUrl(sdRaw);
+        if (!result.thumbnail) {
+          const thRaw =
+            plugHtml.match(/"thumbnail_url":"([^"]+)"/)?.[1] ||
+            plugHtml.match(/"image":\{"uri":"([^"]+)"/)?.[1];
+          if (thRaw) result.thumbnail = unescapeFbJsonUrl(thRaw);
+        }
+      }
+    } catch {}
+  }
+
   return result;
 }
 
@@ -3807,12 +3953,15 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
   let views = '84.2K';
   let isLiveExtracted = false;
 
-  // Run Clipto Facebook extractor, yt-dlp, and direct HTML scrape in parallel for maximum speed and coverage
-  const [cliptoInfo, ytdlpInfo, htmlInfo] = await Promise.all([
+  // Run Clipto Facebook extractor, yt-dlp, and direct HTML/plugin scrape in parallel for maximum speed and coverage
+  let [cliptoInfo, ytdlpInfo, htmlInfo] = await Promise.all([
     fetchCliptoMediaInfo(effectiveUrl),
     tryYtDlpExtract(effectiveUrl),
     fetchFacebookHtmlInfo(effectiveUrl),
   ]);
+  if (!cliptoInfo && effectiveUrl !== url) {
+    cliptoInfo = await fetchCliptoMediaInfo(url);
+  }
 
   if (htmlInfo) {
     if (htmlInfo.title) {
@@ -3936,11 +4085,16 @@ async function resolveFacebook(url: string, initialVideoId: string): Promise<Res
     }
   }
 
-  // Extract a real JPEG thumbnail frame directly from the verified video file (saved under jobId AND facebook_${videoId})
-  const extractedThumb = hasVerifiedLocal
+  // Immediately cache the real remote thumbnail image to disk (no ffmpeg needed on cPanel!),
+  // then fall back to extracting a video frame when ffmpeg is available.
+  let savedThumbPath: string | null = null;
+  if (thumbnail && thumbnail.startsWith('http')) {
+    savedThumbPath = await saveRemoteThumbnailToCache(thumbnail, jobId, `facebook_${videoId}`);
+  }
+  const extractedThumb = !savedThumbPath && hasVerifiedLocal
     ? await extractThumbnailFrame(verifiedPath, jobId, `facebook_${videoId}`)
     : null;
-  const finalThumbnail = extractedThumb || thumbnail
+  const finalThumbnail = savedThumbPath || extractedThumb || (thumbnail && thumbnail.startsWith('http'))
     ? `/api/thumbnail?jobId=${encodeURIComponent(jobId)}&k=${encodeURIComponent(mediaToken)}`
     : '';
 
@@ -4559,51 +4713,29 @@ async function startServer() {
       }
     }
 
-    const isSafeRemoteImageUrl = (rawUrl: string): boolean => {
-      try {
-        const parsed = new URL(rawUrl);
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-        const h = parsed.hostname.toLowerCase();
-        if (
-          h === 'localhost' ||
-          h === '127.0.0.1' ||
-          h === '::1' ||
-          h.endsWith('.local') ||
-          h.endsWith('.internal') ||
-          /^10\./.test(h) ||
-          /^192\.168\./.test(h) ||
-          /^169\.254\./.test(h) ||
-          /^172\.(1[6-9]|2\d|3[01])\./.test(h)
-        ) {
-          return false;
-        }
-        return true;
-      } catch {
-        return false;
-      }
-    };
-
     const proxyThumbnailImage = async (targetUrl: string): Promise<boolean> => {
       if (!isSafeRemoteImageUrl(targetUrl)) return false;
       try {
-        const headers: Record<string, string> = {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-        };
-        if (targetUrl.includes('tiktok')) {
-          headers['Referer'] = 'https://www.tiktok.com/';
-        } else if (targetUrl.includes('fbcdn') || targetUrl.includes('facebook')) {
-          headers['Referer'] = 'https://www.facebook.com/';
-        } else if (targetUrl.includes('ytimg') || targetUrl.includes('youtube')) {
-          headers['Referer'] = 'https://www.youtube.com/';
-        }
-        const imgRes = await fetchWithTimeout(targetUrl, { headers, redirect: 'follow' }, 6000);
+        const imgRes = await fetchWithTimeout(
+          targetUrl,
+          { headers: buildThumbnailFetchHeaders(targetUrl), redirect: 'follow' },
+          6000
+        );
         if (!imgRes.ok) return false;
         const ct = (imgRes.headers.get('content-type') || '').toLowerCase();
         if (!ct.startsWith('image/')) return false;
         const buf = Buffer.from(await imgRes.arrayBuffer());
         if (buf.length < 500 || buf.length > 5 * 1024 * 1024) return false;
+        // Persist to disk so subsequent requests return in <5ms
+        if (safeJob) {
+          try {
+            fs.mkdirSync(CACHE_DIR, { recursive: true });
+            fs.writeFileSync(path.join(CACHE_DIR, `${safeJob}_thumb.jpg`), buf);
+            if (safeStable) {
+              fs.writeFileSync(path.join(CACHE_DIR, `${safeStable}_thumb.jpg`), buf);
+            }
+          } catch {}
+        }
         res.setHeader('Content-Type', ct.split(';')[0]);
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.setHeader('Content-Length', String(buf.length));
@@ -4614,9 +4746,13 @@ async function startServer() {
       }
     };
 
-    // 4. Proxy remote HTTP thumbnail URL (avoids mobile/Opera Mini CDN hotlink blocks!)
-    if (cached?.thumbnail && cached.thumbnail.startsWith('http')) {
-      if (await proxyThumbnailImage(cached.thumbnail)) return;
+    // 4. Proxy saved raw remote HTTP thumbnail URL (avoids mobile/Opera Mini CDN hotlink blocks & slow re-scrapes!)
+    const rawThumbUrl =
+      (safeJob ? rawThumbnailUrls.get(safeJob) : undefined) ||
+      (safeStable ? rawThumbnailUrls.get(safeStable) : undefined) ||
+      (cached?.thumbnail && cached.thumbnail.startsWith('http') ? cached.thumbnail : undefined);
+    if (rawThumbUrl && rawThumbUrl.startsWith('http')) {
+      if (await proxyThumbnailImage(rawThumbUrl)) return;
     }
     if (platform === 'youtube' && videoId) {
       const ytUrl = `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`;

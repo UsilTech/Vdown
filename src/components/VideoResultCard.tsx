@@ -45,7 +45,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   const [streamError, setStreamError] = useState(false);
   const [thumbSrc, setThumbSrc] = useState<string>(video.thumbnail || '');
   const [imgError, setImgError] = useState(false);
-  const [hasVideoFrame, setHasVideoFrame] = useState(false);
+  const [thumbLoaded, setThumbLoaded] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wantAutoPlayRef = useRef<boolean>(false);
   const retryCountRef = useRef<number>(0);
@@ -63,7 +63,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
   useEffect(() => {
     setThumbSrc(video.thumbnail || localThumbFallback);
     setImgError(false);
-    setHasVideoFrame(false);
+    setThumbLoaded(false);
     setIsPlayingStream(false);
     setIsVideoLoading(false);
     setIsEmbedLoading(isYouTubeEmbed);
@@ -221,9 +221,6 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 controls={isPlayingStream}
                 playsInline
                 preload="metadata"
-                onLoadedData={() => {
-                  setHasVideoFrame(true);
-                }}
                 onPlay={() => {
                   setIsPlayingStream(true);
                   setIsVideoLoading(false);
@@ -291,19 +288,9 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
               {!isPlayingStream && (
                 <div
                   onClick={handleStartPreviewPlay}
-                  className={`absolute inset-0 z-10 flex flex-col items-center justify-center cursor-pointer group p-4 ${
-                    imgError && hasVideoFrame ? 'bg-transparent' : 'bg-slate-900'
-                  }`}
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center cursor-pointer group p-4 bg-slate-900"
                 >
-                  {!imgError && thumbSrc ? (
-                    <img
-                      src={thumbSrc}
-                      alt={video.title}
-                      referrerPolicy={thumbSrc.startsWith('http') ? 'no-referrer' : undefined}
-                      onError={handleThumbnailError}
-                      className="absolute inset-0 z-0 w-full h-full object-cover bg-slate-900"
-                    />
-                  ) : !hasVideoFrame ? (
+                  {(!thumbLoaded || imgError || !thumbSrc) && (
                     <div className="absolute inset-0 z-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 flex flex-col items-center justify-end p-5 text-center">
                       <span className="text-xs uppercase tracking-wider font-bold text-emerald-400 mb-1">
                         {video.platform}
@@ -312,7 +299,19 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                         {video.title}
                       </span>
                     </div>
-                  ) : null}
+                  )}
+                  {!imgError && thumbSrc && (
+                    <img
+                      src={thumbSrc}
+                      alt={video.title}
+                      referrerPolicy={thumbSrc.startsWith('http') ? 'no-referrer' : undefined}
+                      onLoad={() => setThumbLoaded(true)}
+                      onError={handleThumbnailError}
+                      className={`absolute inset-0 z-0 w-full h-full object-cover transition-opacity duration-200 ${
+                        thumbLoaded ? 'opacity-100' : 'opacity-0'
+                      }`}
+                    />
+                  )}
                   <div className="absolute inset-0 z-10 bg-black/25 pointer-events-none" />
                   <button
                     type="button"
