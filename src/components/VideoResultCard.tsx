@@ -421,7 +421,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                     ) : isCompleted ? (
                       <>
                         <Check className="w-4 h-4 shrink-0" />
-                        <span>Download Started</span>
+                        <span>Download Finished</span>
                       </>
                     ) : (
                       <>

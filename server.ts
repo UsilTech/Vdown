@@ -1047,11 +1047,13 @@ function formatDistinctNormalSize(
   sdBytes?: number,
   defaultFallback = '0.0 MB'
 ): string {
-  if (sdBytes && !isNaN(sdBytes) && sdBytes > 0) {
+  const hasHd = Boolean(hdBytes && !isNaN(hdBytes) && hdBytes > 0);
+  const hasSd = Boolean(sdBytes && !isNaN(sdBytes) && sdBytes > 0);
+  if (hasSd && (!hasHd || (sdBytes as number) < hdBytes * 0.98)) {
     return formatBytesToMb(sdBytes, defaultFallback);
   }
-  if (hdBytes && !isNaN(hdBytes) && hdBytes > 0) {
-    return formatBytesToMb(hdBytes, defaultFallback);
+  if (hasHd) {
+    return formatBytesToMb(Math.max(16 * 1024, Math.round(hdBytes * 0.52)), defaultFallback);
   }
   return defaultFallback;
 }
@@ -3275,9 +3277,9 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
       if (cliptoInfo.author && author === 'TikTok Creator') author = cliptoInfo.author;
       if (cliptoInfo.thumbnail && !thumbnail) thumbnail = cliptoInfo.thumbnail;
       if (cliptoInfo.durationSec) durationSec = cliptoInfo.durationSec;
-      if (cliptoInfo.videoUrl && !h264NoWmUrl && !hdNoWmUrl) {
-        h264NoWmUrl = cliptoInfo.videoUrl;
-        hdNoWmUrl = cliptoInfo.videoUrl;
+      if ((cliptoInfo.videoUrl || cliptoInfo.sdVideoUrl) && !h264NoWmUrl && !hdNoWmUrl) {
+        hdNoWmUrl = cliptoInfo.videoUrl || cliptoInfo.sdVideoUrl || '';
+        h264NoWmUrl = cliptoInfo.sdVideoUrl || cliptoInfo.videoUrl || '';
       }
       if (cliptoInfo.audioUrl && !mp3Url) {
         mp3Url = cliptoInfo.audioUrl;
@@ -3293,8 +3295,10 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
     }
   }
 
-  const primaryStreamUrl = h264NoWmUrl || hdNoWmUrl || '';
-  const primaryAudioUrl = mp3Url || h264NoWmUrl || '';
+  const hdStreamUrl = hdNoWmUrl || h264NoWmUrl || '';
+  const sdStreamUrl = h264NoWmUrl || hdNoWmUrl || '';
+  const primaryStreamUrl = hdStreamUrl || sdStreamUrl || '';
+  const primaryAudioUrl = mp3Url || sdStreamUrl || hdStreamUrl || '';
 
   if (!primaryStreamUrl && !primaryAudioUrl && !thumbnail) {
     throw new Error(
@@ -3308,10 +3312,10 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
     platform: 'tiktok',
     ext: 'mp4',
     sourceUrl: effectiveUrl,
-    videoUrl: primaryStreamUrl,
+    videoUrl: hdStreamUrl,
     audioUrl: primaryAudioUrl,
     thumbnailUrl: thumbnail,
-    skipInitialReResolve: !primaryStreamUrl,
+    skipInitialReResolve: !hdStreamUrl,
   });
 
   let videoWidth = 0;
@@ -3360,8 +3364,8 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
         formatId: 'tt-sd-nowm',
         platform: 'tiktok',
         ext: 'mp4',
-        sourceUrl: url,
-        videoUrl: primaryStreamUrl,
+        sourceUrl: effectiveUrl,
+        videoUrl: sdStreamUrl,
         audioUrl: primaryAudioUrl,
       }),
       prepareVerifiedMediaFile({
@@ -3369,8 +3373,8 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
         formatId: 'tt-mp3-320',
         platform: 'tiktok',
         ext: 'mp3',
-        sourceUrl: url,
-        videoUrl: primaryStreamUrl,
+        sourceUrl: effectiveUrl,
+        videoUrl: hdStreamUrl,
         audioUrl: primaryAudioUrl,
       }),
     ]);
@@ -3386,7 +3390,7 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
     }
   } catch {}
 
-  const mediaToken = encodeMediaToken({ u: url, p: 'tiktok', v: videoId });
+  const mediaToken = encodeMediaToken({ u: effectiveUrl, p: 'tiktok', v: videoId });
 
   const formats: VideoFormat[] = [
     {
@@ -3398,7 +3402,7 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
       size: hdSize,
       noWatermark: true,
       fps: 60,
-      directUrl: primaryStreamUrl,
+      directUrl: hdStreamUrl,
       audioUrl: primaryAudioUrl,
     },
     {
@@ -3410,7 +3414,7 @@ async function resolveTikTok(url: string, initialVideoId: string): Promise<Resol
       size: sdSize,
       noWatermark: true,
       fps: 30,
-      directUrl: primaryStreamUrl,
+      directUrl: sdStreamUrl,
       audioUrl: primaryAudioUrl,
     },
     {

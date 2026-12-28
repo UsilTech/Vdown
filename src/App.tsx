@@ -1330,6 +1330,18 @@ export default function App() {
     }, 3000);
   };
 
+  const parseEstimatedBytes = (sizeLabel?: string): number => {
+    if (!sizeLabel) return 0;
+    const match = sizeLabel.match(/([\d.]+)\s*(kb|mb|gb)/i);
+    if (!match) return 0;
+    const num = parseFloat(match[1]);
+    if (!Number.isFinite(num) || num <= 0) return 0;
+    const unit = match[2].toLowerCase();
+    if (unit === 'gb') return Math.round(num * 1024 * 1024 * 1024);
+    if (unit === 'mb') return Math.round(num * 1024 * 1024);
+    return Math.round(num * 1024);
+  };
+
   const handleTriggerDownload = async (
     video: ResolvedVideo,
     format: VideoFormat
@@ -1338,66 +1350,91 @@ export default function App() {
     setDownloadError(null);
     setDownloadingFormatId(format.id);
     setCompletedFormatId(null);
-    setDownloadProgress(5);
+    setDownloadProgress(1);
 
     const fallbackFilename = buildSafeDownloadFilename(video, format);
     const downloadUrl = buildCleanDownloadUrl(video, format, fallbackFilename);
-    const prepareUrl = `${downloadUrl}${downloadUrl.includes('?') ? '&' : '?'}prepareOnly=1`;
 
-    let waitTimer: number | null = null;
-    let currentPct = 5;
     const controller = new AbortController();
-    const requestTimeout = window.setTimeout(() => controller.abort(), 90000);
-
-    // Smooth live progress percentage while server prepares the verified file
-    const waitStartedAt = Date.now();
-    waitTimer = window.setInterval(() => {
-      const elapsedSec = (Date.now() - waitStartedAt) / 1000;
-      const easedPct = Math.min(72, Math.max(5, Math.round(5 + 67 * (1 - Math.exp(-elapsedSec / 6)))));
-      if (easedPct > currentPct) {
-        currentPct = easedPct;
-        setDownloadProgress(currentPct);
-      }
-    }, 200);
+    const headerTimeout = window.setTimeout(() => controller.abort(), 120000);
 
     try {
-      const res = await fetch(prepareUrl, { signal: controller.signal });
-      window.clearTimeout(requestTimeout);
-      if (waitTimer !== null) {
-        window.clearInterval(waitTimer);
-        waitTimer = null;
-      }
+      const res = await fetch(downloadUrl, { signal: controller.signal });
+      window.clearTimeout(headerTimeout);
 
-      const rawText = await res.text();
-      let prepData: { ready?: boolean; error?: string; sizeBytes?: number } = {};
-      try {
-        prepData = JSON.parse(rawText);
-      } catch {}
-
-      if (!res.ok || !prepData?.ready) {
-        const serverMessage =
-          prepData?.error ||
-          (rawText && rawText.trim().length < 240 && !rawText.trim().startsWith('<')
-            ? rawText.trim()
-            : '');
+      if (!res.ok) {
+        const rawText = await res.text().catch(() => '');
+        let serverMessage = '';
+        try {
+          const parsed = JSON.parse(rawText);
+          serverMessage = parsed?.error || '';
+        } catch {
+          if (rawText && rawText.trim().length < 240 && !rawText.trim().startsWith('<')) {
+            serverMessage = rawText.trim();
+          }
+        }
         throw new Error(serverMessage || `Server returned HTTP ${res.status}`);
       }
 
-      setDownloadProgress(90);
-      triggerNativeFileDownload(downloadUrl, fallbackFilename);
+      const contentLengthHeader = Number(res.headers.get('Content-Length') || 0);
+      const totalBytes =
+        contentLengthHeader > 0 ? contentLengthHeader : parseEstimatedBytes(format.size);
+
+      if (!res.body || typeof res.body.getReader !== 'function') {
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        triggerNativeFileDownload(blobUrl, fallbackFilename);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        setDownloadProgress(100);
+        setDownloadingFormatId(null);
+        setCompletedFormatId(format.id);
+        Promise.resolve(loadBootstrapData()).catch(() => {});
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let receivedBytes = 0;
+      let lastPct = 1;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          chunks.push(value);
+          receivedBytes += value.byteLength;
+          let pct: number;
+          if (totalBytes > 0) {
+            pct = Math.min(99, Math.max(1, Math.round((receivedBytes / totalBytes) * 100)));
+          } else {
+            pct = Math.min(95, lastPct + 1);
+          }
+          if (pct !== lastPct) {
+            lastPct = pct;
+            setDownloadProgress(pct);
+          }
+        }
+      }
+
+      const blobParts = chunks.map((chunk) => chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer);
+      const blob = new Blob(blobParts, { type: 'application/octet-stream' });
+      const blobUrl = URL.createObjectURL(blob);
+      triggerNativeFileDownload(blobUrl, fallbackFilename);
+      window.setTimeout(() => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {}
+      }, 60000);
 
       setDownloadProgress(100);
       setDownloadingFormatId(null);
       setCompletedFormatId(format.id);
       Promise.resolve(loadBootstrapData()).catch(() => {});
     } catch (err: any) {
-      window.clearTimeout(requestTimeout);
-      if (waitTimer !== null) {
-        window.clearInterval(waitTimer);
-      }
+      window.clearTimeout(headerTimeout);
       const message =
         err?.name === 'AbortError'
-          ? 'Download timed out while preparing this video. Please try again.'
+          ? 'Download timed out while fetching this video. Please try again.'
           : err?.message
             ? `Download failed: ${err.message}`
             : 'Download failed. Please try resolving the link again.';
