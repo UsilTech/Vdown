@@ -23,3 +23,6 @@ stdout.log
 *.log
 .env*
 !.env.example
+cookies.txt
+*.cookies
+
