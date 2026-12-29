@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import {
   HelpCircle,
   MoreVertical,
@@ -31,14 +31,29 @@ import type {
   DownloadLog,
   ExtractorSettings,
 } from './types';
-import { VideoResultCard } from './components/VideoResultCard';
-import { AdminDashboard } from './components/AdminDashboard';
-import { SiteModals, type ActiveModalType } from './components/SiteModals';
+import type { ActiveModalType } from './components/SiteModals';
 import { VdownLogoIcon } from './components/VdownLogoIcon';
 import {
   buildCleanDownloadUrl,
   buildSafeDownloadFilename,
 } from './utils/mediaClient';
+
+const VideoResultCard = lazy(() =>
+  import('./components/VideoResultCard').then((m) => ({ default: m.VideoResultCard }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const SiteModals = lazy(() =>
+  import('./components/SiteModals').then((m) => ({ default: m.SiteModals }))
+);
+
+const LazyViewFallback = () => (
+  <div className="w-full py-10 flex items-center justify-center text-slate-500 gap-2 text-sm">
+    <Loader2 className="w-5 h-5 animate-spin text-[#00a950]" />
+    <span>Loading...</span>
+  </div>
+);
 
 type LanguageCode = 'EN' | 'ES' | 'FR' | 'DE';
 
@@ -1476,31 +1491,33 @@ export default function App() {
   // Protected Admin Dashboard View
   if (viewMode === 'admin' && isAdminAuthenticated) {
     return (
-      <AdminDashboard
-        onBackToSite={() => {
-          closeFullPage(true);
-          loadBootstrapData();
-        }}
-        onLogout={() => {
-          sessionStorage.removeItem('vdown_admin_auth');
-          localStorage.removeItem('vdown_admin_auth');
-          setIsAdminAuthenticated(false);
-          setViewMode('public');
-          setActiveModal('admin-login');
-          pushAppHistory('public', 'admin-login', true);
-        }}
-        onTestUrlInDownloader={(testUrl) => {
-          closeFullPage(true);
-          setVideoUrl(testUrl);
-          handleResolveUrl(testUrl);
-        }}
-        onDataMutated={() => {
-          loadBootstrapData();
-          try {
-            localStorage.setItem('vdown_data_updated', String(Date.now()));
-          } catch {}
-        }}
-      />
+      <Suspense fallback={<div className="min-h-screen bg-[#f4f7f9] flex items-center justify-center"><LazyViewFallback /></div>}>
+        <AdminDashboard
+          onBackToSite={() => {
+            closeFullPage(true);
+            loadBootstrapData();
+          }}
+          onLogout={() => {
+            sessionStorage.removeItem('vdown_admin_auth');
+            localStorage.removeItem('vdown_admin_auth');
+            setIsAdminAuthenticated(false);
+            setViewMode('public');
+            setActiveModal('admin-login');
+            pushAppHistory('public', 'admin-login', true);
+          }}
+          onTestUrlInDownloader={(testUrl) => {
+            closeFullPage(true);
+            setVideoUrl(testUrl);
+            handleResolveUrl(testUrl);
+          }}
+          onDataMutated={() => {
+            loadBootstrapData();
+            try {
+              localStorage.setItem('vdown_data_updated', String(Date.now()));
+            } catch {}
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1827,26 +1844,28 @@ export default function App() {
 
       {isFullPageActive ? (
         <main className="flex-1 w-full bg-[#f4f7f9]">
-          <SiteModals
-            activeModal={activeModal}
-            settings={settings}
-            enabledPlatforms={enabledPlatforms}
-            onClose={() => {
-              closeFullPage(true);
-            }}
-            onSelectSampleUrl={(url) => {
-              closeFullPage(true);
-              setVideoUrl(url);
-              handleResolveUrl(url);
-            }}
-            onTriggerDownload={handleTriggerDownload}
-            onAdminAuthenticated={() => {
-              setIsAdminAuthenticated(true);
-              setActiveModal(null);
-              setViewMode('admin');
-              pushAppHistory('admin', null, true);
-            }}
-          />
+          <Suspense fallback={<LazyViewFallback />}>
+            <SiteModals
+              activeModal={activeModal}
+              settings={settings}
+              enabledPlatforms={enabledPlatforms}
+              onClose={() => {
+                closeFullPage(true);
+              }}
+              onSelectSampleUrl={(url) => {
+                closeFullPage(true);
+                setVideoUrl(url);
+                handleResolveUrl(url);
+              }}
+              onTriggerDownload={handleTriggerDownload}
+              onAdminAuthenticated={() => {
+                setIsAdminAuthenticated(true);
+                setActiveModal(null);
+                setViewMode('admin');
+                pushAppHistory('admin', null, true);
+              }}
+            />
+          </Suspense>
         </main>
       ) : (
         <>
@@ -2039,21 +2058,23 @@ export default function App() {
 
               {/* Resolved Video Card */}
               {resolvedVideo && (
-                <VideoResultCard
-                  video={resolvedVideo}
-                  elapsedMs={elapsedMs}
-                  onTriggerDownload={handleTriggerDownload}
-                  downloadingFormatId={downloadingFormatId}
-                  downloadProgress={downloadProgress}
-                  downloadError={downloadError}
-                  completedFormatId={completedFormatId}
-                  onReset={() => {
-                    clearPreloadedBlobs();
-                    setResolvedVideo(null);
-                    setDownloadError(null);
-                    setVideoUrl('');
-                  }}
-                />
+                <Suspense fallback={<LazyViewFallback />}>
+                  <VideoResultCard
+                    video={resolvedVideo}
+                    elapsedMs={elapsedMs}
+                    onTriggerDownload={handleTriggerDownload}
+                    downloadingFormatId={downloadingFormatId}
+                    downloadProgress={downloadProgress}
+                    downloadError={downloadError}
+                    completedFormatId={completedFormatId}
+                    onReset={() => {
+                      clearPreloadedBlobs();
+                      setResolvedVideo(null);
+                      setDownloadError(null);
+                      setVideoUrl('');
+                    }}
+                  />
+                </Suspense>
               )}
 
               {/* "How to Use VDOWN" Button */}
@@ -2082,7 +2103,7 @@ export default function App() {
           <main className="flex-1 max-w-3xl w-full mx-auto px-3 sm:px-4 py-8 space-y-6">
             {/* 1. UPDATES PANEL (#2c3e50 Header + Scrollable #00a950 / #3498db Cards) */}
             {settings.showUpdatesSection && (
-              <section aria-labelledby="updates-heading" className="w-full">
+              <section aria-labelledby="updates-heading" className="w-full [content-visibility:auto] [contain-intrinsic-size:auto_420px]">
                 <div className="border border-[#2c3e50] rounded-t-sm bg-white shadow-xs overflow-hidden">
                   {/* Dark Header Bar */}
                   <div className="bg-[#2c3e50] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
@@ -2121,7 +2142,7 @@ export default function App() {
 
             {/* 2. FREQUENTLY ASKED QUESTIONS PANEL */}
             {settings.showFaqSection && (
-              <section aria-labelledby="faq-heading" className="w-full">
+              <section aria-labelledby="faq-heading" className="w-full [content-visibility:auto] [contain-intrinsic-size:auto_420px]">
                 <div className="border border-[#2c3e50] rounded-sm bg-white shadow-xs overflow-hidden">
                   {/* Header Bar */}
                   <div className="bg-[#2c3e50] text-white px-4 py-3 flex items-center justify-between gap-2">
@@ -2174,7 +2195,7 @@ export default function App() {
 
             {/* 3. RECENT COMMUNITY EXTRACTIONS */}
             {settings.showRecentSection && recentDownloads.length > 0 && (
-              <section className="border border-slate-200 rounded-sm bg-white overflow-hidden w-full">
+              <section className="border border-slate-200 rounded-sm bg-white overflow-hidden w-full [content-visibility:auto] [contain-intrinsic-size:auto_320px]">
                 <div className="bg-slate-100 border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-base sm:text-lg font-bold text-[#2c3e50]">
                     <History className="w-4 h-4 text-[#00a950] shrink-0" />

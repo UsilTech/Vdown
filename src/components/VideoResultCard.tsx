@@ -189,6 +189,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                     <img
                       src={thumbSrc}
                       alt={video.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       onError={handleThumbnailError}
                       className="absolute inset-0 w-full h-full object-cover opacity-70"
@@ -201,6 +203,7 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                 key={`embed-${video.id}`}
                 src={readyEmbedUrl}
                 title={video.title}
+                loading="lazy"
                 referrerPolicy="strict-origin-when-cross-origin"
                 onLoad={() => setIsEmbedLoading(false)}
                 className="relative z-10 w-full h-full border-0 bg-transparent"
@@ -302,6 +305,8 @@ export const VideoResultCard: React.FC<VideoResultCardProps> = ({
                     <img
                       src={thumbSrc}
                       alt={video.title}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy={thumbSrc.startsWith('http') ? 'no-referrer' : undefined}
                       onLoad={() => setThumbLoaded(true)}
                       onError={handleThumbnailError}

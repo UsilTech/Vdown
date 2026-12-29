@@ -5890,7 +5890,12 @@ ${itemsXml}
 
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath, { index: false }));
+    app.use('/assets', express.static(path.join(distPath, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+      etag: true,
+    }));
+    app.use(express.static(distPath, { index: false, maxAge: '1h', etag: true }));
     app.get('*', (req, res) => {
       if (req.path !== '/' && req.path !== '/index.html' && /\.[a-z0-9]+$/i.test(req.path)) {
         res.status(404).type('text/plain').send('Not Found');
